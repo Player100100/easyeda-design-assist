@@ -15,7 +15,7 @@
 - PCB 布线/铺铜建议必须声明依赖的电流、层叠、回流路径、阻抗、板厂规则等条件；缺条件则先询问或给定假设。
 - 用户的设计意图、约束和采纳决定须留在任务记录中，不覆盖原始 CAD 文件。
 - 任务数据写入项目旁的 `easyeda-设计助手-data/`，不要把实时快照、手册副本或任务档案写入源码目录。
-- 新任务开始前阅读 `docs/architecture.md`、`docs/workflow.md`、`docs/agent-guide.md` 和对应模式 playbook；涉及 API 时使用本机 `easyeda-api-skill` 的最新 API 文档。
+- 主 agent 开始新任务前阅读 `docs/architecture.md`、`docs/workflow.md`、`docs/agent-guide.md` 和对应模式 playbook。子 agent 遵循 `docs/agent-guide.md` 的任务级上下文约定，只加载完成该子任务所需的项目资料；涉及绘板/API 时仍须读取对应 playbook、执行契约及本机 `easyeda-api-skill` 的最新 API 文档。
 
 ## 当前能力
 

@@ -1,6 +1,6 @@
 # 项目执行约定
 
-先阅读 `CLAUDE.md`、`docs/architecture.md`、`docs/workflow.md` 与 `docs/agent-guide.md`；处理绘板问题时再读对应 `docs/playbooks/<模式>.md`。
+主 agent 开始新任务前先阅读 `CLAUDE.md`、`docs/architecture.md`、`docs/workflow.md` 与 `docs/agent-guide.md`。子 agent 按 `docs/agent-guide.md` 的上下文最小化约定读取任务必需的项目资料，并遵守本文件中适用于该任务的边界；涉及绘板时仍须阅读对应 `docs/playbooks/<模式>.md` 和相关执行契约。
 
 - 用户明确提出辅助绘制时，按 `docs/autodraw-policy.md` 先生成具体方案；用户认可后允许在方案范围内调用受约束的 CAD 写接口，无需逐步重复确认。超范围或目标改变先更新方案。v2 器件放置已通过单器件实测；v3 保留实验契约，已有历史真实尝试和局部修复，通用端到端实机验收未完成，见 `docs/circuit-executor.md` 与 `docs/live-api-verification.md`。
 - 原理图绘制和重排遵循 `docs/playbooks/schematic.md`：多模块用框和功能标题分区，先对齐再压缩走线，避开标题栏并给文字留净距。记录版式取舍，画后分别复核 SVG、完整网表和详细 DRC。
