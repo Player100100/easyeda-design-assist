@@ -232,6 +232,16 @@ class ProjectTests(unittest.TestCase):
             result = json.loads(output.getvalue())
             self.assertEqual(result["stage_record_reviews"]["framing"]["record_review"], "needs_work")
 
+    def test_co_decision_project_readme_includes_the_guided_decision_protocol(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"EASYEDA_ASSIST_DATA_DIR": folder}):
+            path = new_project("decision fixture", "choose a design", interaction="co_decision")
+            record = read_json(path)
+            brief = (path.parent / "README.md").read_text(encoding="utf-8")
+            self.assertEqual(record["workflow"]["interaction"], "co_decision")
+            self.assertIn("协同决策流程", brief)
+            self.assertIn("等待用户答复", brief)
+            self.assertIn("不驱动实时对话", brief)
+
     def test_review_is_invalidated_by_upstream_change_even_if_consumer_unchanged(self):
         record = design()
         record["pending_reviews"] = ["tasks/T2"]

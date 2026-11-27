@@ -1,4 +1,6 @@
-# 双模式与决策执行链路：首期构建
+# 交互模式与决策执行链路
+
+2026-11-27 增加 `co_decision` 协同决策模式：新任务 brief 和项目 README 可按决策依赖逐步呈现推荐/候选、等待用户选择并记录结果；原有 `advice`、`collaborative` 和旧档案保持兼容。
 
 2026-11-18 完成已有网络支路 v5 的 3 步实机复测。能力目录标明版本和实测范围，预检拒绝重叠线组，以及进入已核验 A4 图框标题栏保留区的新增支路。[支路及图框避让记录](branch-editing.md)
 
@@ -10,7 +12,7 @@
 
 | 维度 | 字段与取值 | 用途 |
 |---|---|---|
-| 交互模式 | `workflow.interaction`：`advice` / `collaborative` | 默认辅助绘制；用户明确要求协助绘制后准备协同方案 |
+| 交互模式 | `workflow.interaction`：`advice` / `collaborative` / `co_decision` | 默认辅助绘制；明确要求绘制时准备协同方案；共同制定设计决策时逐项比较候选并等待用户选择 |
 | 工程问题 | 任务的 `mode`：原有六类任务 | 选择手册、选型、拓扑、原理图、PCB 或局部检查指引 |
 | 分析尺度 | `workflow.analysis_scope`：`component` / `module` / `board` / `product` | 采用能闭合问题的最小范围，保留上一级接口上下文 |
 
@@ -20,12 +22,18 @@
 python -B src/design_assist.py workflow --scope component --missing ratings
 python -B src/design_assist.py workflow --scope component --signal budget_conflict
 python -B src/design_assist.py workflow --interaction collaborative --signal cross_board
+python -B src/design_assist.py workflow --interaction co_decision --scope component --missing ratings
 python -B src/design_assist.py new-task --mode topology --goal '比较接口方案' --scope component --signal shared_power
+python -B src/design_assist.py new-task --mode selection --interaction co_decision --scope component --missing use_case --missing ratings --goal '与用户逐项比较稳压器候选并记录选择'
 ```
+
+`co_decision` 是独立于绘图的协同决策交互模式，可与 `selection`、`topology`、`schematic` 等工程问题类型及任一分析尺度组合。`workflow` 输出 `decision_protocol`；`new-task` 在 brief 中自动加入该协议。每个任务决策点用同一 `decision_point` 标识候选，`candidate_role` 标为 `recommended` 或 `alternative`。一个决策点最多有一个推荐候选和一个被采纳候选；建议的 `decision` / `decision_record` 仅在用户明确选择后更新。
+
+协议要求先确认目标、评价条件和关键未知，再按依赖逐项呈现推荐及候选、证据、适用条件、取舍和风险；每轮等待用户决定并记录后，才推进依赖该决定的步骤。用户可拒绝推荐、选择其他候选、暂缓或要求补充候选。CLI 负责生成配置和任务 brief，不运行对话状态机；实际轮次由承载任务的 agent 遵循 brief 执行。该模式不授予 CAD 写入权限，也不改变绘图方案仍需单独认可的规则。
 
 `shared_power`、`shared_timing`、`budget_conflict`、`unclear_module_boundary` 将范围至少提升为 `board`，`cross_board` 至少提升为 `product`。这些信号由 Agent 根据证据登记；代码只确定性地执行提升规则，不自动发现电气耦合。`--missing` 支持 `identity`、`geometry`、`connectivity`、`ratings`、`capability`、`use_case`，输出下一步查证提示，不会自动补齐事实。
 
-个人研发采用“目标与边界 → 方案与电路 → PCB 与投板 → 上电与联调 → 验证与改版”五步循环。它是交互指引，不新增审批门，也不替换旧项目六阶段状态；局部问题只走相关步骤。交互模式和分析尺度均不授予 CAD 写入权限。
+个人研发采用“目标与边界 → 方案与电路 → PCB 与投板 → 上电与联调 → 验证与改版”五步循环。它是交互指引，不新增审批门，也不替换旧项目六阶段状态；局部问题只走相关步骤。`advice`、`collaborative` 和 `co_decision` 交互模式及分析尺度均不授予 CAD 写入权限。
 
 ## 操作目录与固定查询
 

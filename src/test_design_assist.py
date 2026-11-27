@@ -127,6 +127,30 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "确认记录"):
             validate_task(task)
 
+    def test_co_decision_candidates_share_a_point_and_allow_only_one_recommendation(self):
+        source = {"id": "S-01", "kind": "datasheet", "reference": "fixture",
+                  "locator": "page 1", "description": "fixture evidence"}
+        preferred = recommendation()
+        preferred.update(decision_point="D-01", candidate_role="recommended")
+        alternative = recommendation()
+        alternative.update(id="R-02", statement="候选方案 B", decision_point="D-01",
+                           candidate_role="alternative")
+        task = {"schema_version": 1, "id": "t", "mode": "selection", "goal": "choose",
+                "created_at": "now", "status": "ready_for_user", "context": None,
+                "constraints": [], "missing_inputs": [], "sources": [source],
+                "recommendations": [preferred, alternative],
+                "workflow": {"interaction": "co_decision", "analysis_scope": "component",
+                             "scope_signals": [], "missing_facts": []}}
+        validate_task(task)
+        alternative["candidate_role"] = "recommended"
+        with self.assertRaisesRegex(ValueError, "只能有一个推荐候选"):
+            validate_task(task)
+        alternative["candidate_role"] = "alternative"
+        preferred.update(decision="accepted", decision_record="user selected A at fixture time")
+        alternative.update(decision="accepted", decision_record="user selected B at fixture time")
+        with self.assertRaisesRegex(ValueError, "只能采纳一个候选"):
+            validate_task(task)
+
 
 class BridgeTests(unittest.TestCase):
     def test_http_error_preserves_actionable_gateway_message(self):

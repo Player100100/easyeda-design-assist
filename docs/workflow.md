@@ -2,9 +2,17 @@
 
 原理图完成并同步 PCB 后，按[PCB 自动化契约](pcb-automation.md)选择 `full`、`partial`、`advice` 或 `layout-critical`；先保存原理图网表和完整 PCB 基线，再做范围、引脚映射、层叠和规则检查，之后输出具体布局或关键线计划。认可后可按批次调用固定 PCB 适配器；每批写后重新采集完整源和详细 DRC，当前实机写入尚需显式实验开关。
 
-## 默认轻量循环与双模式
+## 默认轻量循环与交互模式
 
-默认 `advice` 辅助绘制；用户明确要求协助绘制后，使用 `collaborative` 整理具体方案，再按独立的方案认可和预检执行。`component/module/board/product` 分析尺度与六类工程任务分别选择。`workflow --scope component` 可直接获得指引，无需建立档案；共享预算、供电、时序或跨板影响通过 `--signal` 提升范围，提升分析不扩大写入授权。
+默认 `advice` 辅助绘制；用户明确要求协助绘制后，使用 `collaborative` 整理具体方案，再按独立的方案认可和预检执行。需要和用户逐项比较方案并共同作决定时，选择 `co_decision`；它按决策依赖逐步提出推荐与候选、等待用户选择并将结果记入任务档案。`component/module/board/product` 分析尺度与工程任务类型分别选择。`workflow --scope component` 可直接获得指引，无需建立档案；共享预算、供电、时序或跨板影响通过 `--signal` 提升范围，提升分析不扩大写入授权。
+
+例如选型决策可创建如下 brief：
+
+```powershell
+python -B src/design_assist.py new-task --mode selection --interaction co_decision --scope component --missing use_case --missing ratings --goal '与我逐项制定稳压器选型方案'
+```
+
+CLI 会把协同决策协议加入任务 brief，但不会自行控制模型对话或替用户选择；由当前 agent 在每个依赖决策点等待明确答复。该模式不等于绘图授权。
 
 个人研发采用“目标与边界 → 方案与电路 → PCB 与投板 → 上电与联调 → 验证与改版”五步循环，只走问题相关步骤。旧项目六阶段状态与档案继续可用，不强制迁移。字段和命令见[首期构建说明](workflow-build.md)。
 

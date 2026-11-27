@@ -6,7 +6,7 @@ from pathlib import Path
 from .contracts import MODES, validate_task
 from .guidance import guide
 from .storage import digest, external, initialize, new_id, now, read_json, write_new
-from .workflow import INTERACTIONS, context as workflow_context
+from .workflow import DECISION_PROTOCOL, INTERACTIONS, context as workflow_context
 
 
 def create_task(mode: str, goal: str, constraints: list[str], context=None, *,
@@ -22,6 +22,14 @@ def create_task(mode: str, goal: str, constraints: list[str], context=None, *,
     path = write_new(root / "task.json", task)
     # Evidence is separate from the editable task to preserve the original context.
     write_new(root / "initial-context.json", context)
+    decision_instructions = ""
+    if interaction == "co_decision":
+        decision_instructions = (
+            "\n\n## 协同决策流程\n\n"
+            + "\n".join(f"{index}. {step}" for index, step in enumerate(DECISION_PROTOCOL, 1))
+            + "\n\n每轮决策将推荐项和候选项分别记录为 recommendations，使用相同 decision_point 标识关联同一选择，并将 candidate_role 设为 recommended 或 alternative；"
+              "仅在用户明确决定后填写 decision/decision_record。"
+        )
     (root / "brief.md").write_text(
         f"# {MODES[mode][0]}\n\n目标：{goal}\n\n"
         f"交互模式：{INTERACTIONS[task['workflow']['interaction']]}（{task['workflow']['interaction']}）\n\n"
@@ -29,7 +37,8 @@ def create_task(mode: str, goal: str, constraints: list[str], context=None, *,
         "模式与分析范围不授予 CAD 写入权限；具体方案认可和执行预检仍独立进行。\n\n"
         "请按 docs/workflow.md 补充工况与来源，更新 task.json。初稿不包含分析结论。\n\n"
         "待补输入：\n\n" + "\n".join(f"- {x}" for x in task["missing_inputs"]) +
-        "\n\n记录完整性校验：`python -B src/design_assist.py validate-task <task.json>`\n\n" + guide(mode),
+        "\n\n记录完整性校验：`python -B src/design_assist.py validate-task <task.json>`" +
+        decision_instructions + "\n\n" + guide(mode),
         encoding="utf-8")
     return path
 

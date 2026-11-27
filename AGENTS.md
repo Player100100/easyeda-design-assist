@@ -6,7 +6,7 @@
 - 原理图绘制和重排遵循 `docs/playbooks/schematic.md`：多模块用框和功能标题分区，先对齐再压缩走线，避开标题栏并给文字留净距。记录版式取舍，画后分别复核 SVG、完整网表和详细 DRC。
 - 非空白页独立增量新增采用 `schematic-incremental-v4`，4.1.100 三电阻闭环 9 步已实测；原电路全部记录、完整网表和详细 DRC 须保持，见 `docs/incremental-editing.md`。用户明确委托自行设计/执行实验时记录真实委托与前瞻方案，在该范围继续，无需重复询问。独立实验清理不接入正常执行器；不得据此开放旧对象删除或正式 Source。
 - 已有网络新增支路使用独立 `schematic-branch-v5`，4.1.100 一个电阻接入两条旧网络的实验已通过。目标线组接触其他线组时预检拒绝，目标组允许在线段与样式精确核验下重分配 LINE 几何。完整旧网表和详细 DRC 须保持。v4/v5 有框页使用同源原生 SVG 核对内框与标题栏净距，实测范围及旧基线兼容性见 `docs/branch-editing.md`。
-- 首期双模式/分析范围、能力清单、来源追踪与可选多板记录见 `docs/workflow-build.md`。模式不授予写入权限；Source 属性适配器当前关闭，真实隔离验证前不得开放，见 `docs/source-properties.md`。
+- 交互模式/分析范围、能力清单、来源追踪与可选多板记录见 `docs/workflow-build.md`。`co_decision` 任务按决策依赖逐步给出推荐与候选、等待并记录用户选择；交互模式不授予写入权限。Source 属性适配器当前关闭，真实隔离验证前不得开放，见 `docs/source-properties.md`。
 - 当前实验工程已获用户明确测试授权；独立实验 CLI 默认 `canvas-attribute`，已完成 Name/Value 往返和历史层级恢复，边界与证据见 `docs/source-experiment.md`。后端须显式留档，不在失败后自动换接口；局部实验完成不开放正式 Source 调度。
 - 项目为 agent 提供工程思路和只读信息工具；手册按问题查阅，选型/拓扑建议应先查询关联元件和网络。
 - 入口为 `python -B src/design_assist.py`；`guide` 返回工作指引，`schematic`/`inspect` 提供原理图连接查询。

@@ -13,7 +13,7 @@
 }
 ```
 
-`interaction` 为 `advice/collaborative`；`analysis_scope` 为 `component/module/board/product`。范围信号必须被所声明尺度覆盖，不允许未知或重复信号。`missing_facts` 是下一步查证提示，不能代替原有 `missing_inputs`；后者仍控制任务与所选建议是否具备生成计划所需的输入。新任务 brief 显示交互模式、有效尺度和信号。
+`interaction` 为 `advice/collaborative/co_decision`；`analysis_scope` 为 `component/module/board/product`。范围信号必须被所声明尺度覆盖，不允许未知或重复信号。`missing_facts` 是下一步查证提示，不能代替原有 `missing_inputs`；后者仍控制任务与所选建议是否具备生成计划所需的输入。新任务 brief 显示交互模式、有效尺度和信号。`co_decision` brief 还包含按依赖逐项给推荐、候选并等待用户决策的协议；CLI 生成指引，不驱动实时对话。
 
 新计划可通过 `origin.task` 保存任务绝对路径、文件原始字节 SHA256、任务 ID 和所选建议摘要，通过 `origin.decisions` 保存项目决策摘要。预检重新校验，任务文件任何字节变化或决策变化均要求复核。执行时另存原任务字节及结果来源，`drawing-trace` 返回反馈，不自动将任务或建议标为已验证/采纳。独立来源附件不会自动冻结；具体绘图方案仍需真实认可。见[首期构建](workflow-build.md)。
 
@@ -34,6 +34,8 @@
 | `validation` | 下一步核验动作/测量/计算 |
 | `decision` | `pending`、`accepted`、`rejected` 或 `deferred` |
 | `decision_record` | 决定不是 pending 时必填，记录用户明确确认及时间 |
+
+协同决策任务将同一决策点的各候选分别记为 recommendation，使用可选 `decision_point` 字符串分组，并以 `candidate_role` 标注 `recommended` 或 `alternative`。`co_decision` 下两字段必填；每组最多一个推荐和一个 `accepted` 候选。所有候选都应使用相同的 `decision_point`，并分别填写证据、适用条件、风险和验证动作。候选被采纳/拒绝/暂缓必须有用户明确决定记录；模型的推荐本身保持 `pending`。
 
 `validate-task` 是记录完整性校验，不验证电气/物理正确性。
 

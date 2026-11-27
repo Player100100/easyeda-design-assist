@@ -6,7 +6,7 @@
 
 ## 首期版本与能力补充（2026-11-17）
 
-- 交互模式 `advice/collaborative` 与分析尺度不授予写入权限；只有具体方案的真实认可、项目策略、快照/来源和可调度适配器共同满足时才执行。
+- 任务/项目工作流交互模式 `advice/collaborative/co_decision` 与分析尺度不授予写入权限；绘图计划自身仍使用 `interaction=collaborative`。只有具体绘图方案的真实认可、项目策略、快照/来源和可调度适配器共同满足时才执行。
 - 操作目录与能力信息由 `operations.py` 统一维护，`capabilities --editor-version <构建>` 返回各操作的适配器、版本与验证范围。v2/v3 保持原精确版本约束；`available` 不意味着所有参数已实测。
 - 新计划为格式 v2，`origin` 绑定可选任务建议和项目决策；新认可采用 `binding_version=2`，排除明确列出的进度元数据，保留设计、策略、任务依赖与未知字段绑定。旧格式 v1 计划和认可继续绑定完整项目对象，不自动升级。
 - `prepare-drawing-execution` 允许对关闭的适配器离线预览；这不代表可以认可或执行。Source 属性契约 `schematic-source-properties-v1` 当前 `dispatch_enabled=false`，`approve` 与执行预检均阻断；详见 [Source 契约](source-properties.md)。

@@ -38,7 +38,7 @@ PCB 自动化接入 `pcb_api.py`、`pcb.py` 和 `pcb_execution.py`：读取完�
 
 在原有执行器与证据目录上增量接入，入口与字段见[首期构建说明](workflow-build.md)：
 
-- `workflow.py`：独立表达 `advice`/`collaborative`、四级分析尺度、显式范围提升信号和五步循环；不替代工程判断或旧六阶段。
+- `workflow.py`：独立表达 `advice`/`collaborative`/`co_decision`、四级分析尺度、显式范围提升信号和五步循环；协同决策协议由任务 brief 带入，不替代工程判断或旧六阶段，也不自行驱动对话。
 - `operations.py`：统一策略操作名、适配器映射、客户端精确版本和验证边界；预检据此阻断关闭的适配器，固定写入脚本再次检查实时版本。
 - `queries.py`：把旧读取和固定 Source 读取包装为带来源、目标及缺项的结果，保留原始返回，不将多次查询描述为原子快照。
 - `traceability.py`：v2 计划绑定任务原始字节/建议摘要和项目决策摘要；预检检查失效，执行独立归档来源并通过 `drawing-trace` 反馈结果，不覆盖原决定。

@@ -49,8 +49,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(context(scope="component")["analysis_scope"], "component")
         self.assertEqual(context(scope="component", signals=["budget_conflict"])["analysis_scope"], "board")
         self.assertEqual(context(signals=["shared_power", "cross_board"])["analysis_scope"], "product")
-        for interaction in ("advice", "collaborative"):
+        for interaction in ("advice", "collaborative", "co_decision"):
             self.assertFalse(workflow_guide(interaction, signals=["shared_power"])["cad_write_authorized"])
+
+    def test_co_decision_exposes_a_stepwise_protocol_without_authorizing_cad(self):
+        result = workflow_guide("co_decision", scope="component")
+        self.assertEqual(result["interaction_name"], "协同决策")
+        self.assertGreaterEqual(len(result["decision_protocol"]), 5)
+        self.assertTrue(any("等待用户答复" in step for step in result["decision_protocol"]))
+        self.assertFalse(result["cad_write_authorized"])
+        self.assertEqual(workflow_guide("advice")["decision_protocol"], [])
 
     def test_inconsistent_scope_and_unknown_signals_are_rejected(self):
         invalid = context(signals=["cross_board"])
@@ -71,6 +79,12 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(result["interaction"], "advice")
             self.assertEqual(len(result["steps"]), 5)
             self.assertEqual(len(result["next_queries"]), 1)
+            decision_output = io.StringIO()
+            with redirect_stdout(decision_output):
+                self.assertEqual(main(["workflow", "--interaction", "co_decision"]), 0)
+            decision_result = json.loads(decision_output.getvalue())
+            self.assertEqual(decision_result["interaction_name"], "协同决策")
+            self.assertTrue(decision_result["decision_protocol"])
             self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_task_keeps_engineering_mode_separate_from_intent_and_scope(self):
@@ -87,6 +101,19 @@ class WorkflowTests(unittest.TestCase):
             validate_task(task)
             del task["workflow"]
             validate_task(task)  # Old records remain readable.
+
+    def test_co_decision_task_brief_contains_turn_by_turn_decision_rules(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"EASYEDA_ASSIST_DATA_DIR": folder}):
+            path = create_task("selection", "select a regulator", [], interaction="co_decision",
+                               scope="component", missing=["use_case", "ratings"])
+            task = read_json(path)
+            brief = (path.parent / "brief.md").read_text(encoding="utf-8")
+            self.assertEqual(task["workflow"]["interaction"], "co_decision")
+            self.assertIn("协同决策（co_decision）", brief)
+            self.assertIn("推荐项和有意义的候选项", brief)
+            self.assertIn("等待用户答复", brief)
+            self.assertIn("decision_point", brief)
+            validate_task(task)
 
     def test_newer_client_cannot_select_legacy_or_unvalidated_source(self):
         catalogue = capabilities("4.1.100")

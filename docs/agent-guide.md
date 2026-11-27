@@ -8,7 +8,7 @@
 
 PCB 任务使用[PCB playbook](playbooks/pcb.md)，复杂整板设计再读 `docs/pcb-design-method.md`（[方法与来源](pcb-design-method.md)）：先确定制造/层叠与机械约束，再按电源、信号及返回路径布局和布线，投板前独立核对制造包，样板回来后实测。四层板及两层升四层另读[四层设计指导](pcb-four-layer.md)，先确定参考平面、层用途和换层回流，保护声明的连续地层，分别核验 CAD 连接与物理设计。局部任务只走相关步骤。PCB 通过 `pcb-capture` 读取完整源及固定几何集合，实际覆盖看读取错误；实验性写入的实现和实机验证状态分别记录，原理图 `audit` 不能代替 PCB DRC。
 
-先区分交互意图、分析尺度和工程问题：默认 `advice`，明确协助绘制请求后准备 `collaborative` 具体方案；分析从 `component/module/board/product` 中选择最小充分范围，六种 `mode` 仍用于选择 playbook。可用 `workflow --scope ... --signal ... --missing ...` 获取五步循环与查证提示。信号由 Agent 据实登记，工具不会自动发现耦合或证明输入充分。模式与范围不构成写入许可。
+先区分交互意图、分析尺度和工程问题：默认 `advice`；明确协助绘制请求后用 `collaborative` 准备具体方案；需要逐项向用户呈现推荐和候选、等待并记录用户选择时用 `co_decision`。分析从 `component/module/board/product` 中选择最小充分范围，工程问题 `mode` 选择对应 playbook。可用 `workflow --interaction co_decision --scope ... --signal ... --missing ...` 获取决策协议和查证提示。信号由 Agent 据实登记，工具不会自动发现耦合或证明输入充分。交互模式与分析范围不构成写入许可。
 
 执行前先看 `capabilities --editor-version <实际构建>`，区分策略允许、已有实现和已验证参数。新版 Source 属性适配器可预览但当前关闭，不得为完成任务自行开放。`query` 是固定读取的统一入口，旧命令继续可用；缺项/错误与原始返回须一起保留。持续设计用 `new-drawing-plan` 的任务/建议/决策引用及 `drawing-trace` 保留来源和反馈；旧档案不强制迁移。详见[首期构建说明](workflow-build.md)。
 

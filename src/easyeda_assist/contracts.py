@@ -109,6 +109,8 @@ def validate_task(task):
     recommendations = task.get("recommendations")
     require(isinstance(recommendations, list), "recommendations 必须是数组")
     recommendation_ids = set()
+    co_decision = task.get("workflow", {}).get("interaction") == "co_decision"
+    decision_candidates = {}
     for item in recommendations:
         require(isinstance(item, dict), "建议必须是对象")
         for key in ("id", "locator", "statement", "rationale"):
@@ -121,12 +123,32 @@ def validate_task(task):
         require(item.get("status") in {"suggested", "needs_input", "verified"}, "建议状态无效")
         require(item.get("confidence") in {"low", "medium", "high"}, "建议置信度无效")
         require(item.get("decision") in {"pending", "accepted", "rejected", "deferred"}, "用户决定无效")
+        point = item.get("decision_point")
+        role = item.get("candidate_role")
+        has_point = "decision_point" in item
+        has_role = "candidate_role" in item
+        require(has_point == has_role, "decision_point 与 candidate_role 必须同时提供")
+        if co_decision:
+            require(nonempty(point), "协同决策建议必须提供 decision_point")
+            require(role in {"recommended", "alternative"}, "candidate_role 必须为 recommended/alternative")
+        if has_point:
+            require(nonempty(point), "decision_point 必须非空")
+            require(role in {"recommended", "alternative"}, "candidate_role 必须为 recommended/alternative")
+            decision_candidates.setdefault(point, []).append(item)
         require(set(item["evidence"]) <= source_ids, "建议引用了不存在的 source ID")
         if item["status"] == "verified":
             require(not set(item["evidence"]) & unreviewed_sources, "verified 建议不能引用尚未核对的手册候选")
         require(item["status"] == "needs_input" or bool(item["evidence"]), "工程建议必须引用来源；待补信息可用 needs_input")
         if item["decision"] != "pending":
             require(nonempty(item.get("decision_record")), "已记录用户决定但缺少用户原话/确认记录")
+    for point, candidates in decision_candidates.items():
+        require(sum(item.get("candidate_role") == "recommended" for item in candidates) <= 1,
+                f"决策点 {point} 只能有一个推荐候选")
+        require(sum(item["decision"] == "accepted" for item in candidates) <= 1,
+                f"决策点 {point} 只能采纳一个候选")
+        if co_decision and task["status"] in {"ready_for_user", "accepted"}:
+            require(sum(item.get("candidate_role") == "recommended" for item in candidates) == 1,
+                    f"决策点 {point} 必须有且仅有一个推荐候选")
     if task["status"] in {"ready_for_user", "accepted"}:
         require(bool(recommendations), "没有建议，不能标为 ready_for_user/accepted")
         require(not task["missing_inputs"], "关键输入未补齐，使用 needs_input/analyzing")

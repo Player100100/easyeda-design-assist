@@ -22,7 +22,7 @@ PCB 采用“约束先行、路径驱动、分层复查”：工况/封装与制
 
 项目级设计框架提供离线档案、六阶段工作指引、记录缺项审查、显式依赖影响分析和可追溯修订归档：`new-project`、`project-guide`、`project-review`、`project-impact`、`project-revise`、`validate-project`。参见[项目设计方案](docs/project-design.md)与[阶段指引](docs/project-stages.md)。它不自动判定阶段通过或修改 CAD。
 
-2026-11-17 首期架构已接入双交互模式、四级分析尺度、五步研发指引、统一操作目录/只读查询、建议—计划—结果追踪和可选多板引脚映射。`advice` 为默认辅助绘制，`collaborative` 用于准备协同绘制方案，均不直接授予写入权限。用法、兼容规则及未完成边界见[首期构建说明](docs/workflow-build.md)。新版 [Source 属性适配器](docs/source-properties.md)已实现但保持关闭，不能把离线预览或测试通过当作实机写入验收。
+交互工作流提供 `advice` 辅助绘制、`collaborative` 协同绘制和 `co_decision` 协同决策三种模式。`co_decision` 为新任务 brief 注入按依赖逐项比较推荐与候选、等待并记录用户选择的协议；模式不会自行驱动对话或授予 CAD 写入权限。用法与边界见[首期构建说明](docs/workflow-build.md)。新版 [Source 属性适配器](docs/source-properties.md)已实现但保持关闭，不能把离线预览或测试通过当作实机写入验收。
 
 已进一步接入[网表/详细 DRC 差分与独立执行反馈](docs/audit-and-feedback.md)：`query --kind audit` 采集证据，`compare-design-audits` 离线比较并归档，`drawing-feedback` 生成后续核验和受影响对象。源稳定不证明派生结果已刷新，观察一致也不自动关闭写后或工程验收。
 
@@ -56,6 +56,7 @@ python -B src/design_assist.py drawing-project-info
 python -B src/design_assist.py drawing-pins --primitive-id '<画布器件图元ID>'
 python -B src/design_assist.py inspect '<连接快照.json>' --designator U1 --depth 1
 python -B src/design_assist.py new-task --mode schematic --goal '核对当前稳压器外围并指出缺失约束'
+python -B src/design_assist.py new-task --mode selection --interaction co_decision --goal '与我逐项比较并确定稳压器选型'
 python -B src/design_assist.py new-task --mode pcb --live --goal '分析所选网络的回流与铺铜条件'
 python -B src/design_assist.py validate-task '<任务档案路径>'
 python -B src/design_assist.py new-drawing-plan '<项目档案路径>' --request '为接口增加保护电路并列出连接方案'
@@ -95,7 +96,55 @@ Windows 可直接双击项目根目录的 `start-api.cmd`。脚本检查 Python�
 
 ## 交互模式、分析尺度与工程问题
 
-`--interaction advice|collaborative` 与 `--scope component|module|board|product` 分别控制交互意图和分析尺度；可用于 `workflow`、`new-task` 和 `new-project`。`workflow`/`new-task` 还可用 `--signal` 登记跨模块或跨板耦合，`--missing` 请求查证提示。旧项目六阶段保持兼容，个人研发默认通过 `workflow` 查看五步循环。
+`--interaction` 选择 agent 与用户如何协作，`--mode` 选择工程问题类型，`--scope` 选择分析范围；三者彼此独立。交互模式和分析范围可用于 `workflow`、`new-task` 和 `new-project`。`workflow`/`new-task` 还可用 `--signal` 登记跨模块或跨板耦合，`--missing` 指定需查证的事实。旧项目六阶段保持兼容。
+
+| 交互模式 | 适用场景 | Agent 的工作方式 |
+|---|---|---|
+| `advice` | 一般咨询、快速检查或希望 agent 先给建议 | 直接分析并给出结论、依据、假设、风险和待确认项；默认模式 |
+| `collaborative` | 用户明确要求共同准备绘图方案 | 收集目标和约束，形成具体可审阅方案；实际 CAD 写入仍须经过绘图方案认可和执行预检 |
+| `co_decision` | 选型、拓扑、架构或其他需要用户逐项取舍的决策 | 按依赖拆分决策点；每轮给出推荐项和候选项，以相同条件比较依据、取舍、适用边界和风险；提出当前需要用户回答的问题，等待明确决定、记录后再推进依赖步骤 |
+
+工程问题类型 `--mode` 继续从 `datasheet`、`selection`、`topology`、`schematic`、`pcb`、`local-check` 中选择。例如“共同决定选哪颗稳压器”应组合 `--mode selection --interaction co_decision`；“共同制定整板架构”可用 `--mode topology --interaction co_decision --scope board`。若涉及共享电源、时序、预算或多板关系，用 `--signal` 提升分析范围。
+
+一般咨询可不建档，直接让 agent 按输出的指引回答：
+
+```powershell
+python -B src/design_assist.py workflow --interaction advice --scope component
+```
+
+用户明确要求共同准备绘图方案时，可创建协同绘图任务；将命令返回的 brief 交给当前 agent，补齐设计输入后由 agent 建立具体绘图计划。计划必须单独展示并取得用户认可，之后才可进入受限执行流程：
+
+```powershell
+python -B src/design_assist.py new-task --mode topology --interaction collaborative --scope module --goal '协助为接口保护模块制定并绘制方案'
+```
+
+### 启动逐步协同决策
+
+简单咨询可先查看不建档的流程提示：
+
+```powershell
+python -B src/design_assist.py workflow --interaction co_decision --scope component --missing use_case --missing ratings
+```
+
+需要保留依据和用户选择时，创建任务档案：
+
+```powershell
+python -B src/design_assist.py new-task --mode selection --interaction co_decision --scope component --missing use_case --missing ratings --goal '与我逐项比较并确定稳压器选型'
+```
+
+命令会返回任务路径。让当前 agent 读取该目录的 `brief.md` 和 `task.json`，然后按 brief 与你逐轮讨论；需要当前 CAD 上下文时，在 EasyEDA 已连接的情况下加 `--live`。每轮只处理一个决策点：agent 先补问会改变选择的关键工况，再展示推荐和有意义的备选及证据，等待你明确选择、拒绝、暂缓或要求增加候选。你做出决定后，agent 将原话与理由写入对应建议，再继续相关的下一项；不会替你默认选择。讨论结束后可运行：
+
+```powershell
+python -B src/design_assist.py validate-task '<任务档案路径>'
+```
+
+长期或跨模块决策可创建项目档案，使协议写入生成的项目 `README.md`：
+
+```powershell
+python -B src/design_assist.py new-project --name '项目名称' --goal '与用户逐项比较并确定设计方案' --interaction co_decision --scope board
+```
+
+`co_decision` 是 agent 的交互流程配置，不是 CLI 对话状态机；CLI 生成指引与记录校验，实际问答由当前 agent 执行。该模式和任何 `--scope` 都不授予 CAD 写入权限；进入绘图时仍要单独走绘图方案认可流程。
 
 下面六种 `--mode` 继续作为工程问题类型，不承担绘图授权：
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from .contracts import validate_task
 from .storage import PROJECT_ROOT, digest, external, initialize, new_id, now, read_json, write_new
 from .operations import POLICY_OPERATIONS
-from .workflow import context as workflow_context, validate_workflow
+from .workflow import DECISION_PROTOCOL, context as workflow_context, validate_workflow
 
 PROJECT_STATES = {"framing", "architecture", "design", "integration", "verification", "released"}
 PRIORITIES = {"must", "should", "could"}
@@ -202,12 +202,23 @@ def new_project(name: str, goal: str, *, interaction="advice", scope="board"):
     root = external(initialize() / "projects" / project["id"])
     root.mkdir(parents=True, exist_ok=False)
     path = write_new(root / "project.json", project)
-    (root / "README.md").write_text(
+    decision_instructions = ""
+    if interaction == "co_decision":
+        decision_instructions = (
+            "\n\n## 协同决策流程\n\n"
+            + "\n".join(f"{index}. {step}" for index, step in enumerate(DECISION_PROTOCOL, 1))
+            + "\n\n将候选、推荐、用户选择与理由记录在对应 decisions；只在用户明确选择后更新状态。"
+              "此档案生成指引，不驱动实时对话或自动替用户作决定。"
+        )
+    project_readme = (
         f"# {name.strip()}\n\n目标：{goal.strip()}\n\n"
         "从 scope、open_questions 和 requirements 开始。需求写用户可观察、可验证的结果，"
         "不要把器件型号或实现方式伪装成需求。随后建立模块、模块接口、预算、方案决策和依赖任务，"
         "为每条需求安排分析、检查、演示或实测。未知信息保留为 TBD；不得把结构完整当作设计通过。\n\n"
-        "字段说明见 `docs/project-design.md`；阶段方法见 `docs/project-stages.md`。"
+    )
+    (root / "README.md").write_text(
+        project_readme + decision_instructions +
+        "\n\n字段说明见 `docs/project-design.md`；阶段方法见 `docs/project-stages.md`。"
         "记录检查：`python -B src/design_assist.py project-review <project.json>`。\n",
         encoding="utf-8")
     return path

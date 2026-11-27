@@ -12,12 +12,15 @@
 
 ```powershell
 python -B src/design_assist.py new-project --name '试点名称' --goal '板卡用途与期望结果'
+python -B src/design_assist.py new-project --name '协同决策试点' --goal '与用户逐项比较并确定方案' --interaction co_decision
 python -B src/design_assist.py project-guide --stage framing
 python -B src/design_assist.py project-review '<project.json>'
 python -B src/design_assist.py validate-project '<project.json>'
 ```
 
 档案在项目旁 `easyeda-设计助手-data/projects/` 下生成。创建时各列表为空，不包含工程结论。目录内 README 给出填写顺序；由 agent 更新档案，用户无需直接编辑 JSON。新项目不调用 CAD 或要求其连接。`project-review` 报告阶段记录缺项、任务阻塞、外部任务关联状态和待复核项；它不签发阶段通过结论。
+
+`--interaction co_decision` 会把逐项比较推荐与候选、等待用户选择、记录决定后再推进的协议写入项目 README。项目档案记录决策，实际对话由当前 agent 按协议执行；该选项不代表自动替用户选择或修改 CAD。
 
 ## 设计推进
 
