@@ -196,7 +196,7 @@ PDF 导入需可选依赖 `python -m pip install 'pypdf>=5,<7'`；纯文本导�
 - 2026-11-13 在辅助画图测试工程实测完整源、61 个器件图元、31 个网表元件、库搜索/详情及 20 个引脚；只读查询前后规范化源一致。新增 `drawing-pins`，90 项回归测试通过。次日获批放置测试新增 R4；原有图元与完整网表未变，测试器件与失败记录保留。
 - 当前尚无 CLI 联网下载、OCR、实时库存或 UI 扩展。PCB 受限绘制已有4.1.100局部工具链实测，通用整板及真实电气性能验收仍待完成。工作指引不保证工程正确性，建议仍需证据与验证。
 
-架构和流程见 [docs/architecture.md](docs/architecture.md) 与 [docs/workflow.md](docs/workflow.md)。
+架构和流程见 [docs/architecture.md](docs/architecture.md) 与 [docs/workflow.md](docs/workflow.md)。KiCad 后续只读接入的边界、试点证据和分阶段验收见 [docs/kicad-support-design.md](docs/kicad-support-design.md)；这份准备说明不表示当前 CLI 已支持 KiCad。
 
 无客户端也可验证任务流程（输入为明确标注的虚构样例）：
 
