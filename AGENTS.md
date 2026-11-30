@@ -12,6 +12,7 @@
 - 入口为 `python -B src/design_assist.py`；`guide` 返回工作指引，`schematic`/`inspect` 提供原理图连接查询。
 - 四层板及两层升四层遵循 `docs/pcb-four-layer.md`：先确定板厂物理叠层、层分工和换层回流，保护指定的连续 GND 层，普通布线不能为解拥塞占用参考面。层数、直流连通及 DRC=0 与工程验收分别记录；具体叠层按工况比较，不固定套用。
 - bridge 仅执行源码固定的读取、受限原理图操作及实验性 PCB 操作；新增 API 调用先查本机 `easyeda-api-skill` 的签名与返回类型。PCB 按 `docs/pcb-automation.md` 绑定已完成原理图及完整 PCB 基线，选择整板、部分、建议或布局/关键网络范围；实际写入须具体方案认可、显式实验选择和逐步回读，不能把离线通过当作实机验收。
+- KiCad 目前仅支持 `kicad-capture`/`kicad-inspect` 的显式磁盘态只读路径；不要把它描述成编辑器实时 IPC，不调用写接口。边界、用法和后续验收见 `docs/kicad-support-design.md`。
 - `connect` 仅管理本地 bridge 进程，不通过 bridge 执行任意脚本。手册原件保持可访问，搜索只用于定位，不预生成分类摘录或认定参数。
 - 核心代码使用 Python 标准库。运行产物写在外部数据目录，原始上下文与交接记录不覆盖。
 - 建议引用来源 ID，并保留适用条件、风险、验证动作和用户确认记录；字段完整性不等于工程正确性。

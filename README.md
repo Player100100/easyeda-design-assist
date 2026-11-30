@@ -6,7 +6,7 @@
 
 中文名：EasyEDA 设计助手。GitHub 仓库名：`easyeda-design-assist`。本目录为独立 Git 仓库，源码、文档和测试独立维护。
 
-**定位**：为 agent 提供辅助绘板的工程思路，以及通过嘉立创 API 和原始手册获取信息的工具。绘制者提出问题后，由 agent 基于真实元件、网络与工况给出建议。
+**定位**：为 agent 提供辅助绘板的工程思路，以及通过嘉立创 API、KiCad 磁盘快照和原始手册获取信息的工具。绘制者提出问题后，由 agent 基于元件、网络与工况给出建议。
 
 ## 目标
 
@@ -89,6 +89,23 @@ Windows 可直接双击项目根目录的 `start-api.cmd`。脚本检查 Python�
 图元详情接口为 beta，每次最多读取 100 个对象的属性，完整 ID 列表保留。上下文 v2 分别记录详情不可用、ID 不一致、截断、字段缺失与读取报错；旧版 v1 上下文仍可导入。字段保留 API 原名和原始单位，单位/层映射尚未实板校准；`context` 不包含完整连接关系。
 
 `schematic --save` 使用固定只读 API 归档原理图网表、哈希、工程/焦点身份和范围限制。`inspect` 按 `--designator`、`--component-id` 或 `--net` 查询关联元件及引脚网络。`--depth 1–3` 控制扩展轮数，`--limit 1–500` 限制返回元件数，截断显式标记。网表元件键不承诺等同画布图元 ID。详见 [连接查询](docs/connectivity.md)。
+
+KiCad 当前支持显式指定磁盘工程文件的只读快照，不连接当前编辑器。用 KiCad 安装目录中的 `kicad-cli.exe` 与 `python.exe`（已在 10.0.8 验证）：
+
+```powershell
+python -B src/design_assist.py kicad-capture `
+  --project 'D:\KiCad\Board\Board.kicad_pro' `
+  --schematic 'D:\KiCad\Board\Board.kicad_sch' `
+  --board 'D:\KiCad\Board\Board.kicad_pcb' `
+  --kicad-cli 'D:\Kicad10.0.8\bin\kicad-cli.exe' `
+  --kicad-python 'D:\Kicad10.0.8\bin\python.exe'
+python -B src/design_assist.py kicad-inspect '<snapshot.json>' --designator U1 --depth 1
+python -B src/design_assist.py kicad-inspect '<snapshot.json>' --net '+5V'
+python -B src/design_assist.py kicad-inspect '<snapshot.json>' --designator U1 --save
+python -B src/design_assist.py new-task --mode pcb --goal '审阅KiCad板的电气和布局问题' --kicad-snapshot '<snapshot.json>'
+```
+
+工程、原理图和 PCB 必须同目录且同名。采集器把工程支持文件（含子目录层级原理图）与本地 `.pretty` 库复制到临时目录，报告保存在项目旁的 `easyeda-设计助手-data/kicad-captures/`；记录输入文件哈希及原始网表/ERC/DRC。成功返回前会核对必需报告文件及哈希。`kicad-inspect` 只读快照中的网表，精确按位号或网络查连接，并验证网表哈希。`new-task --kicad-snapshot` 可将快照登记为待复核任务来源，`validate-task` 会重新核对 snapshot 和 artifact 哈希。此路径只代表磁盘文件，编辑器内未保存改动不会包含；实时 KiCad IPC 尚未接通。详见 [KiCad 接入准备](docs/kicad-support-design.md)。
 
 `drawing-components` 提供当前页画布器件 ID。`drawing-pins --primitive-id '<画布ID>'` 固定只读查询该器件的引脚 ID、编号、名称、原始坐标、方向、长度和未连接标记，并归档目标身份与完整源。最多返回 500 个引脚，报告总数和截断；读不到器件/引脚、字段不兼容或读取期间编辑时失败。引脚坐标不表示网络连接，网表键不可直接代作画布 ID。2026-11-13 已在测试页验证 U1/R1/R2 共 20 个引脚；详见[实机验证记录](docs/live-api-verification.md)。
 
@@ -177,6 +194,8 @@ PDF 导入需可选依赖 `python -m pip install 'pypdf>=5,<7'`；纯文本导�
 
 ## 当前进展
 
+- 2026-11-30 首期 KiCad 10.0.8 磁盘态只读接入已在主项目实现：`kicad-capture` 临时副本导出 XML 网表、ERC、含 schematic parity 的 DRC 和 `pcbnew` 摘要；`kicad-inspect` 按位号/网络查询同一份哈希校验网表，`--save` 归档到项目外部数据目录。`new-task --kicad-snapshot` 将哈希绑定的快照登记为候选来源，`validate-task` 会重查原件。随包 `multichannel_mixer` 实跑成功，源工程主文件哈希保持不变，未产生源目录 `.kicad_prl`；实时 IPC和未保存编辑状态仍未实现。新增 17 项 KiCad 测试，完整回归共 338 项通过。详见 [KiCad 接入准备](docs/kicad-support-design.md)。
+
 - 2026-11-18 完成 v4 非空白页实机增量实验和跨请求器件身份补齐修复；每步严格保护原对象，最终比对完整旧网表与详细 DRC。两电阻样本因新增 DRC 严格失败，清理后修订为三电阻闭环并完成 9 步验收，251 项回归全通过，历史失败结果和锁保留；见[增量编辑契约与证据](docs/incremental-editing.md)。
 - 2026-11-17 完成历史 `zIndex` 残留恢复，经典属性后端的 U2 Name 与 C3 Value 往返及 C3 事先声明的确认实验，230 项回归全通过。完整源摘要、所有源记录、网表字节和详细 DRC 回到最初基线，无残留差异；原失败结果和四份历史锁保留。用法及实测边界见[修复与实验记录](docs/source-experiment.md)。
 - 2026-11-17 在获明确授权的当前实验工程完成 U2 Name 单次写入、现场复核与独立恢复。新增单次实验日志、历史锁清单绑定和完整状态复核，212 项测试全通过；正向 `zIndex` 副作用使严格源验收失败，恢复后 Name/完整网表/详细 DRC 回到原基线但保留该源差异。正式 Source 调度保持关闭，见[实测记录](docs/source-validation.md)。
@@ -196,7 +215,7 @@ PDF 导入需可选依赖 `python -m pip install 'pypdf>=5,<7'`；纯文本导�
 - 2026-11-13 在辅助画图测试工程实测完整源、61 个器件图元、31 个网表元件、库搜索/详情及 20 个引脚；只读查询前后规范化源一致。新增 `drawing-pins`，90 项回归测试通过。次日获批放置测试新增 R4；原有图元与完整网表未变，测试器件与失败记录保留。
 - 当前尚无 CLI 联网下载、OCR、实时库存或 UI 扩展。PCB 受限绘制已有4.1.100局部工具链实测，通用整板及真实电气性能验收仍待完成。工作指引不保证工程正确性，建议仍需证据与验证。
 
-架构和流程见 [docs/architecture.md](docs/architecture.md) 与 [docs/workflow.md](docs/workflow.md)。KiCad 后续只读接入的边界、试点证据和分阶段验收见 [docs/kicad-support-design.md](docs/kicad-support-design.md)；这份准备说明不表示当前 CLI 已支持 KiCad。
+架构和流程见 [docs/architecture.md](docs/architecture.md) 与 [docs/workflow.md](docs/workflow.md)。KiCad 当前的磁盘态只读命令、实测证据和未完成范围见 [docs/kicad-support-design.md](docs/kicad-support-design.md)。
 
 无客户端也可验证任务流程（输入为明确标注的虚构样例）：
 

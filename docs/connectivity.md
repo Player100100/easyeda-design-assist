@@ -20,3 +20,9 @@ python -B src/design_assist.py inspect '<快照.json>' --net '目标网络'
 结果保留元件原始属性和引脚信息，可查邻居的型号、值、手册链接与引脚连接。边界元件其他引脚虽保留原值，其网络可能尚未展开；继续定点查询以回答实际问题。空字符串网络不会把未分配网络的引脚连在一起；空网不是已证明的悬空故障。查询不推定信号方向、网名含义、电压、电流或功能。
 
 将快照路径/哈希、目标和实际使用的连接登记为任务来源。针对供电、负载、驱动、反馈与保护继续查证，结合用户工况与厂商原文推理，遵循 [通用指引](agent-guide.md) 和对应模式 playbook。
+
+## KiCad 磁盘网表
+
+`kicad-capture` 对显式指定的 `.kicad_pro`、`.kicad_sch` 和 `.kicad_pcb` 生成另一个版本化快照，并归档 KiCad CLI 的原始 XML 网表。使用 `kicad-inspect <snapshot.json> --designator U1` 或 `--net '+5V'` 查询同一份 XML 中的引脚网络；查询前核对 artifact SHA256，深度上限为 3，结果限制为 500 个元件和每网 2000 个端点。不同快照不得按同名网络合并，空名网络不参与邻接扩展。
+
+这一路径读取磁盘文件，不表示当前编辑器焦点，也不含未保存更改。ERC/DRC 和网表由 KiCad CLI 对临时项目副本生成；不能把无未连接项或 DRC 结果当成电气功能、实时状态或制造验收结论。实时 KiCad IPC 仍待实现，详见 [KiCad 接入准备](kicad-support-design.md)。

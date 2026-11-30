@@ -19,6 +19,8 @@
 
 ## 当前能力
 
+- KiCad 10.0.8 当前提供显式磁盘工程只读命令 `kicad-capture` 与 `kicad-inspect`；采集副本并归档原始网表/ERC/DRC、输入哈希和 PCB 摘要。查询可用 `--save` 归档到外部 data 目录，任务可用 `new-task --kicad-snapshot` 绑定候选来源，`validate-task` 重核 snapshot/artifact 哈希。输出标记 `capture_state=disk_files`，不读取当前编辑器未保存内容；实时 IPC 尚未接通，不得描述成当前打开的 PCB 快照。
+
 - PCB 4.1.100 已在用户明确限定的 `Agent_test` 工具样本验证局部读取、映射、移动旋转、顶底线、通孔、板框、铜区重建、单网络布线和制造导出。铜区自定义边框/优先级不兑现，已布线板的原生整板布局会断开既有铜，预检拒绝对应范围；具体参数见 `docs/pcb-live-verification.md`。不据此开放正式Source、不宣称高功率/高速或通用整板已验收。
 
 - 4.1.100 的 `schematic-branch-v5` 已实测一个电阻接入两个旧网络。目标组内精确核验 LINE 几何重分配，接触其他线组的目标提前拒绝。有框页基线附带同源原生 SVG，执行前核对 A4 图框和标题栏净距，新增支路已完成实机复测，见 `docs/branch-editing.md`。

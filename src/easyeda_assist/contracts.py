@@ -100,6 +100,10 @@ def validate_task(task):
             require(nonempty(source.get(key)), f"来源缺少 {key}")
         require(source["id"] not in source_ids, "来源 ID 重复")
         source_ids.add(source["id"])
+        if source.get("kind") == "kicad_snapshot":
+            from .kicad_capture import validate_snapshot_source
+
+            validate_snapshot_source(source)
         if "review_status" in source:
             require(source["review_status"] in {"candidate", "reviewed"}, "来源 review_status 无效")
             if source["review_status"] == "candidate":

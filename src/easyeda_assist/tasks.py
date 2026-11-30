@@ -10,11 +10,11 @@ from .workflow import DECISION_PROTOCOL, INTERACTIONS, context as workflow_conte
 
 
 def create_task(mode: str, goal: str, constraints: list[str], context=None, *,
-                interaction="advice", scope="module", signals=(), missing=()) -> Path:
+                interaction="advice", scope="module", signals=(), missing=(), sources=()) -> Path:
     task = {"schema_version": 1, "id": new_id("task"), "mode": mode,
             "goal": goal, "created_at": now(), "status": "draft",
             "context": context, "constraints": constraints,
-            "missing_inputs": list(MODES[mode][1]), "sources": [], "recommendations": [],
+            "missing_inputs": list(MODES[mode][1]), "sources": list(sources), "recommendations": [],
             "workflow": workflow_context(interaction, scope, signals, missing)}
     validate_task(task)
     root = external(initialize() / "tasks" / task["id"])
@@ -30,6 +30,17 @@ def create_task(mode: str, goal: str, constraints: list[str], context=None, *,
             + "\n\n每轮决策将推荐项和候选项分别记录为 recommendations，使用相同 decision_point 标识关联同一选择，并将 candidate_role 设为 recommended 或 alternative；"
               "仅在用户明确决定后填写 decision/decision_record。"
         )
+    source_instructions = ""
+    if task["sources"]:
+        source_instructions = (
+            "\n\n## 已绑定的 KiCad 证据\n\n"
+            + "\n".join(
+                f"- {item['id']}: {item['reference']}（{item['locator']}；候选来源，使用前先复核）"
+                for item in task["sources"]
+            )
+            + "\n\n使用 `kicad-inspect <snapshot.json> --designator <位号>` 或 `--net <网络名>` 查询原理图连接；"
+              "磁盘快照不包含编辑器中尚未保存的修改。`validate-task` 会重新核对绑定的 snapshot 和原始 artifact 哈希。"
+        )
     (root / "brief.md").write_text(
         f"# {MODES[mode][0]}\n\n目标：{goal}\n\n"
         f"交互模式：{INTERACTIONS[task['workflow']['interaction']]}（{task['workflow']['interaction']}）\n\n"
@@ -38,7 +49,7 @@ def create_task(mode: str, goal: str, constraints: list[str], context=None, *,
         "请按 docs/workflow.md 补充工况与来源，更新 task.json。初稿不包含分析结论。\n\n"
         "待补输入：\n\n" + "\n".join(f"- {x}" for x in task["missing_inputs"]) +
         "\n\n记录完整性校验：`python -B src/design_assist.py validate-task <task.json>`" +
-        decision_instructions + "\n\n" + guide(mode),
+        decision_instructions + source_instructions + "\n\n" + guide(mode),
         encoding="utf-8")
     return path
 

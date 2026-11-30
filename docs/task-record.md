@@ -50,3 +50,10 @@
 每个任务目录包含可编辑的 `task.json`、初始上下文 `initial-context.json` 和包含通用/模式指引的 `brief.md`。后续重新采集使用新任务，不覆盖初始上下文。`handoff` 每次创建新目录，保存这次记录和校验和，未归档外部证据的限制随清单列明。
 
 原理图快照可登记为 `kind: schematic-connectivity` 来源，reference 为快照路径，locator 说明位号/网表元件键/引脚/网络与扩展范围，附原始网表哈希。不同快照单独登记；范围未核实时不写成全板证据。新导入手册只保留访问清单与索引，不生成分类摘录，旧摘录来源仍兼容。
+
+KiCad 磁盘态快照可在 `new-task --kicad-snapshot <snapshot.json>` 时登记为 `kind: kicad_snapshot` 候选来源。记录绑定 snapshot.json SHA256 和每个原始网表/ERC/DRC artifact SHA256；`validate-task` 会重新读取引用文件并核对哈希，缺失或变化时拒绝通过。候选来源不能支撑 `verified` 建议，须由 agent 复核后记录 review_status/review_record。`handoff` 仍只冻结 task JSON，不会复制外部快照目录；接收方必须能访问该路径并重新验证。
+
+```powershell
+python -B src/design_assist.py new-task --mode pcb --goal '审阅KiCad磁盘快照中的PCB连通和DRC证据' --kicad-snapshot '<snapshot.json>'
+python -B src/design_assist.py validate-task '<task.json>'
+```

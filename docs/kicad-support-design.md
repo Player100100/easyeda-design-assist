@@ -2,9 +2,9 @@
 
 ## 目的与状态
 
-为设计助手后续支持 KiCad 建立可复用的只读数据入口。当前是设计准备，不代表主项目已经支持 KiCad；`kicad-pilot` 中的插件和报告尚未接入主项目 CLI、任务数据或调度。
+为设计助手接入 KiCad 建立可复用的只读数据入口。主项目现已提供显式磁盘快照命令 `kicad-capture`、连接查询命令 `kicad-inspect`，以及将快照登记为任务候选来源的 `new-task --kicad-snapshot`；`kicad-pilot` 工具栏插件和实时 IPC 尚未接入。
 
-第一阶段只需让 agent 能读取当前工程事实、查询原理图连接、查看 ERC/DRC 证据并形成带来源的建议。绘图写入、修改工程配置、安装或启用插件均不属于第一阶段。
+当前第一阶段可读取用户明确指定的 KiCad 磁盘工程、查询该版本的原理图连接、查看 ERC/DRC 证据并形成带来源的建议；它不代表当前打开的编辑器状态。绘图写入、修改工程配置、安装或启用插件均不属于第一阶段。
 
 ## 主项目现状
 
@@ -12,28 +12,33 @@
 - 实时连接并不后端无关：`connection.discover()`、`BridgeClient` 和 `queries.read_query()` 当前通过 EasyEDA API Gateway/bridge 采集。
 - `validate_context()` 接受 EasyEDA 的 `source` 集合、项目/文档 UUID，以及 `schematic`/`pcb` 与数字 `documentType` 的固定映射。KiCad 的文件路径、项目名、板文件名和原理图 sheet path 不能伪造成这些字段。
 - `operations.py` 约束的是 CAD 写操作及其验证状态，不应把“能读取 KiCad”登记成可写能力。
-- 内核目前没有第三方运行依赖。`kicad-cli`、`pcbnew` 和 `kicad-python` 应保持为可选的 KiCad 端工具，不能在导入核心包时成为必需依赖。
+- 内核目前没有第三方运行依赖。`kicad-cli`、`pcbnew` 和 `kicad-python` 保持为可选的 KiCad 端工具，不能在导入核心包时成为必需依赖。
 - 产物使用 `storage.external()` 写到项目源码目录之外；新接入应继续保留原始文件、SHA256、采集时间、方法和缺项，不覆盖设计决策。
+- `kicad-capture` 当前按 KiCad 10.0.8 的 CLI/Python 目录进行实测。调用方明确提供 `.kicad_pro`、`.kicad_sch`、`.kicad_pcb`、`kicad-cli.exe` 和 KiCad `python.exe`；三个工程文件须同目录同主名。
 
 ## 推荐边界
 
 将 CAD 采集拆成显式 provider，而不是扩展 EasyEDA bridge 的协议：
 
 - EasyEDA provider 保持当前 bridge 行为、字段和历史 context 校验不变。
-- KiCad provider 独立实现发现、只读采集和错误报告；调用方明确指定 `--backend kicad`，失败时停止，不自动切换到 EasyEDA 或静态文件读取。
+- KiCad 磁盘采集通过显式的 `kicad-capture` 命令调用，失败时停止，不访问 EasyEDA bridge，也不隐式回退到别的来源。实时 IPC 若接入，必须另有清晰的入口和采集状态。
 - 工作流和任务仍使用 `selection`、`topology`、`schematic`、`pcb` 等问题类型。CAD 后端是数据来源，不是新的分析模式。
-- 初期返回新的版本化 `design-snapshot`，不要直接把 KiCad 结构塞进现有 context v1/v2。稳定后再设计兼容的共用上下文版本，并保留旧快照读取能力。
+- 返回版本化的 `backend=kicad`, `capture_state=disk_files` 快照，不把 KiCad 结构塞进现有 context v1/v2。`new-task --kicad-snapshot` 将路径、snapshot SHA256 与原始 artifact 哈希绑定为候选来源，`validate-task` 重新读取并校验；项目级决策/绘图计划来源传播仍未接入。
 - 统一快照同时保存规范化字段和原始 IPC/CLI 报告引用。未支持字段进入 `missing_fields`/`limitations`，不以默认值补齐，不将 CLI 磁盘状态说成编辑器中的实时状态。
 
-快照至少要标记：后端与工具版本、采集时间、project/document 原生身份、原理图/板文件名及磁盘哈希、采集传输方法、实时或磁盘来源、连贯性状态、元件/引脚/网络关系、ERC/DRC 结果、未取得的字段和限制。KiCad IPC 的 `DocumentSpecifier` 提供项目路径及 PCB 文件名或原理图 sheet path；这些原生身份应原样保留。磁盘哈希不能单独代表尚未保存的编辑器状态。
+其中磁盘态路径已落地为两个显式命令：`kicad-capture` 采集项目，`kicad-inspect` 只查询该快照的原始 XML 网表并先验哈希。它不经过 `connection.discover()`、EasyEDA bridge 或 IPC，也不接入任务 `context` v1/v2。
+
+当前磁盘快照标记后端与 KiCad/pcbnew 版本、采集时间、工程/原理图/板的文件名和 SHA256、工程目录支持文件 inventory、采集方法、网表/ERC/DRC artifact 哈希、元件/引脚/网络关系及限制。为避免把本机路径写入长期记录，快照保留文件名和摘要，不保留完整绝对路径。磁盘哈希不能代表尚未保存的编辑器状态。未来实时 IPC 才需单独记录 `DocumentSpecifier` 和窗口身份。
 
 ## KiCad 数据入口
 
-- 当前打开的 PCB：通过 KiCad 官方 IPC 插件 API 在 PCB 编辑器进程内读取；试验使用 KiCad 10.0.8 和 `kicad-python 0.9.2`。插件 action 只写外部 JSON 报告，不调用保存 PCB 的 API。
+- 当前打开的 PCB：试验插件曾通过 KiCad 官方 IPC API 读取，但 Windows 多实例令牌/socket 仍不稳定；当前主项目命令不使用该路径。
 - 原理图网表：通过 `kicad-cli sch export netlist --format kicadxml` 获取，再解析器件、引脚和网络节点。
 - 电气/制造检查：通过 `kicad-cli sch erc --format json`、`kicad-cli pcb drc --format json --schematic-parity` 获取，并保留原始报告。
 - `pcbnew` 可用于离线几何摘要和交叉核验；是否作为运行期采集器须另行验证，不把它与 IPC 的实时结果混为一谈。
 - KiCad CLI 会在输入工程旁创建 `.kicad_prl`。主项目接入必须先把必要工程文件和本地 `.pretty` 库复制到临时工作目录，再运行 CLI；报告只写到外部数据目录，并校验源工程哈希不变。
+
+当前实现把工程、子目录层级原理图、支持文件和本地 `.pretty` 库复制到临时目录，然后运行 `kicad-cli sch export netlist`、ERC、带 `--schematic-parity` 的 DRC 与 `pcbnew` 摘要读取。原始 XML/JSON、collector 日志和快照写入 `easyeda-设计助手-data/kicad-captures/`；副本生成的 `.kicad_prl` 随临时目录清理。成功返回前会核对快照 schema、输入身份以及 netlist/ERC/DRC 原始 artifact 文件和 SHA256。`kicad-inspect --save` 可将带 snapshot/netlist 哈希的连接查询写入 `easyeda-设计助手-data/kicad-queries/`。
 
 ## 试点证据
 
@@ -45,19 +50,35 @@ Windows 多实例 IPC 尚不稳定：曾观察到项目管理器先启动时插�
 
 ## 分阶段工作
 
-1. 完成 IPC 生命周期验证：分别测试项目管理器先启和 PCB 编辑器先启，核对返回的项目路径、文档选择器、PCB 文件名及插件注入令牌；记录可支持的启动方式。多窗口或身份不明时拒绝采集。
-2. 实现独立的 KiCad 只读 provider 和新快照契约；先覆盖打开 PCB 的 IPC 摘要、原理图网表与 CLI ERC/DRC。对 CLI 在隔离副本执行，并区分 live、disk、derived-check 三类证据。
-3. 将 provider 显式接到只读查询 CLI 和外部任务数据目录；既有 EasyEDA 默认行为、context v1/v2、方案认可和写入调度均不变。
-4. 用 Arduino_Nano 做连接冒烟，用 `multichannel_mixer` 做非空布局与报告基准；验证身份、哈希、缺项、单位、网络节点映射和报告保留。原始错误和 warning 都应保留，不只输出计数。
-5. 只读路径稳定后，再按具体需求评估任何 CAD 写能力。每种写操作需独立接口、版本、用户认可、快照绑定、单步回读、失败锁和真实版本验证；本说明不授予该能力。
+1. **已完成：磁盘态只读路径。** `kicad-capture` 运行 CLI/ERC/DRC 和 PCB 摘要；`kicad-inspect` 从该快照的原始网表按位号或网络查询，`--save` 可归档查询。采集与查询都不调用 EasyEDA bridge。
+2. **已完成：保存与完整性检查。** 采集前后比较主设计文件哈希，并在临时目录核对工程支持文件与本地 `.pretty` 库 inventory；原始 XML/JSON、日志和快照写到源码仓库外。查询限制文件大小/深度/结果数，校验 snapshot 和 netlist 身份，不扩展空名网络。
+3. **已实测：KiCad 10.0.8 示例。** `multichannel_mixer` 返回 114 个元件、80 个网络、280 个网络节点、576 段走线、29 个过孔和 6 个铜区；IC1/+12V 查询及查询归档通过。
+4. **已完成：任务级证据绑定。** `new-task --kicad-snapshot` 将明确的磁盘快照登记为 candidate source；snapshot/artifact 缺失或哈希变化时 `validate-task` 失败。source 不会自动视为 reviewed，建议须引用 source ID 并先复核。
+5. **待完成：项目级来源传播。** KiCad task source 尚未绑定 `new-drawing-plan` origin；handoff 不会复制外部快照目录，接收方须能访问原始 data 路径。
+6. **待完成：实时编辑器 IPC。** 复测项目管理器与 PCB 编辑器不同启动顺序，确定 socket/token 与目标文档绑定；2026-11-30 当前默认 socket 能返回 KiCad 10.0.8 版本，但 `GetOpenDocuments(PCB)` 返回 `no handler available`，没有取得 PCB 文档处理器。磁盘采集不能包含未保存编辑。
+7. CAD 写入、工程设置修改及插件自动安装不在当前实现或本轮授权范围内。
+
+### 2026-11-30 主项目接入实现
+
+- 新增 `kicad-capture`：显式传入同目录同主名的工程、原理图、PCB 文件及 KiCad 10.0.8 CLI/Python 路径；临时副本运行 netlist/ERC/DRC 和 PCB 摘要，哈希检查主文件与支持库，报告与原始证据写入外部数据目录。
+- 新增 `kicad-inspect`：按位号或精确网络从同一份 XML 网表查询，校验 artifact 哈希、限制深度和返回量，不扩展空名网络；`--save` 保存外部查询记录。
+- 在 KiCad 随包 `multichannel_mixer` 上实跑采集和 IC1/+12V 查询：114 个原理图元件、80 个网络、280 个网络节点；PCB 有 114 个封装、576 段走线、29 个过孔和 6 个铜区。ERC 为 4 error/32 warning；DRC 为 12 error/91 warning、0 个未连接项，另有 115 个 schematic parity warning。该示例含既有问题，不作设计通过结论。
+- 实跑前后 `.kicad_pro`、`.kicad_sch`、`.kicad_pcb` 哈希一致，源目录未生成 `.kicad_prl`；已验证快照及连接查询均能写到项目源码树外。
+- 连接查询测试覆盖位号/网络、空名网络、哈希篡改、路径越界、查询上限和 EasyEDA bridge 隔离；完整项目测试结果在 README 当前进展中记录。
+- 真实任务引用验证通过：任务 `task-20261130T042957Z-266927dd6904` 绑定来源 `kicad-f1a7678f0e7c`，`validate-task` 重核 snapshot 和 3 个 artifact 后返回 valid；source 保持 candidate，等待 agent 复核。
+- 本轮完整回归 `python -B -m unittest discover -s src -p 'test_*.py'`：338 项测试通过；`python -B -m compileall -q src` 和 `git diff --check` 通过。KiCad 回归覆盖源哈希变更、缺失 artifact 拒绝成功、子目录层级原理图和本地 `.pretty` 文件采集。示例快照归档 ID 为 `kicad-20261129T144515Z-dfd85dc87ff2`，SHA256 为 `f1a7678f0e7c3fde1a25027b8f673cf534c04e807ae097cecba437ff4f8c7edf`。IC1 的 `--save` 邻接查询归档 ID 为 `kicad-query-20261130T041243Z-c27a522693ce.json`，SHA256 为 `6961c421de21ae085e000ed6a89f9aaa93e0079603a339e7d6b57e3bbb8ddcb1`，绑定 snapshot/netlist 哈希并返回 30 个器件、6 个网络。
+- 采集验证的源文件 SHA256：项目 `807c61189a57affdecbf94b59ce69559e3efb56abaad0ac638fdd1c27e64cb7c`，原理图 `95d79da90c27ca4600071da822b864603f1004751bf7e0e8fcfc3a2810f2a061`，PCB `6e89432d585d6870372c721c0babab2926815e4226de88a2b5d582bb75952854`；采集后重新计算仍一致。2026-11-30 实测当前 KiCad 窗口时，默认 IPC socket 拒绝连接，因此本轮结果明确为磁盘态。
 
 ## 接入验收门槛
 
 - 无 KiCad 安装时，主项目原有导入、CLI 和测试仍可运行。
-- 不指定 backend 时行为不变；指定 KiCad 时不访问 EasyEDA bridge。
-- 快照能区分项目/文档、实时状态与磁盘文件，保留原始报告及来源哈希。
-- 每次读取核对前后文档身份；IPC 启动冲突、CLI 失败、文件缺失、库缺项及不支持字段都明确报告。
+- EasyEDA 原有命令行为不变；显式调用 KiCad 命令不访问 EasyEDA bridge。
+- 快照标记 `backend=kicad`、`capture_state=disk_files`，保留主文件和支持文件哈希以及原始报告。
+- 磁盘快照明确不覆盖实时编辑器状态；实时 IPC 尚未实现，未来接入须核对目标窗口、文档身份及采集前后状态。
+- CLI 失败、超时、文件缺失、库缺项和不支持字段均明确报告并保留诊断结果。
 - 收集器不修改源 `.kicad_pro`、`.kicad_sch` 或 `.kicad_pcb`，并在测试中验证哈希不变。
+- 本地 `.pretty`/库表随输入 inventory 记录哈希；采集期间支持文件变化会拒绝生成成功快照。
+- `kicad-inspect` 只能读取快照目录内、哈希匹配的 `netlist.xml`，按精确位号/网络提供有界结果。
 - KiCad 特定运行时和依赖不污染核心安装；写能力默认关闭。
 
 ## 待决项

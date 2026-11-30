@@ -26,6 +26,7 @@ PCB 自动化接入 `pcb_api.py`、`pcb.py` 和 `pcb_execution.py`：读取完�
         ↓
 数据适配层
   ├─ EasyEDA bridge（固定读取、受限原理图新增及实验性 PCB 操作）
+  ├─ KiCad 显式磁盘快照（网表、ERC/DRC、PCB 摘要；实时 IPC 待接通）
   ├─ 静态 BOM、手册、设计约束
   └─ 可复用的 epro2 解析/审核能力（暂不直接耦合）
         ↓
@@ -73,7 +74,7 @@ PCB 自动化接入 `pcb_api.py`、`pcb.py` 和 `pcb_execution.py`：读取完�
 
 `src/design_assist.py` 提供固定读取和受约束的器件、网络标号及导线新增调用，不接受 JavaScript 参数；方案中的结构化数据作为 JSON 传入固定代码。`drawing_circuit.py` 负责 v3 库归档几何核验、计划连接预检、固定调用及独立 Python 回读/网表/DRC 核对；`drawing_source.py` 检查旧图元保持不变，仅新增本步骤图元和其属性。API 的焦点文档和选中对象方法部分为 beta，调用失败时报告未取得上下文，不回退到不受约束的写接口。bridge 仅监听本机端口；多个窗口时明确指定窗口。
 
-KiCad 作为后续只读 provider 单独准备，不复用 EasyEDA bridge 协议，也不改变现有 context schema 或写入能力。试点已验证 KiCad IPC 与 CLI 的一部分读取路径；Windows 多实例 IPC 和快照身份仍有未决项。阶段范围与接入门槛见 [KiCad 接入准备](kicad-support-design.md)。
+KiCad 只读磁盘采集通过独立的 `kicad-capture`/`kicad-inspect` 接入，不复用 EasyEDA bridge 协议，也不改变现有 context schema 或写入能力。命令调用 KiCad 10.0.8 的 CLI 与 `pcbnew` Python 绑定，在工程临时副本上运行，结果标记为 `disk_files` 并写到外部 data 目录。`new-task --kicad-snapshot` 已将快照和原始 artifact 哈希绑定为候选任务来源；项目级绘图计划来源传播和 handoff 自动携带外部证据尚未完成。当前打开编辑器的实时 IPC 与多实例目标识别也未完成。边界与证据见 [KiCad 接入准备](kicad-support-design.md)。
 
 图元属性使用按文档类型和图元类型固定列出的 getter；详情接口为 beta，至多读取 100 个对象的属性，采集前后校验工程、焦点文档及选择集合。上下文保存 API 原字段名和原值，已知文档单位暂未实板校准，层字段保留原始编号。采集失败、ID 不一致和截断均写入版本化状态。API 连接不等于完整设计数据：连接关系、器件手册、板层叠层、工作电流、对端设备和工况仍需独立证据或用户输入；这些数据也不代表自动工程分析。
 

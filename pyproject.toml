@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "easyeda-design-assist"
 version = "0.1.0"
-description = "Evidence-based design assistance and constrained schematic/PCB drawing for EasyEDA"
+description = "Evidence-based design assistance with EasyEDA and read-only KiCad disk snapshots"
 requires-python = ">=3.11"
 dependencies = []
 

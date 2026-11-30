@@ -31,10 +31,12 @@ from .design_audit import compare_files
 from .feedback import drawing_feedback
 from .pcb import INTENTS as PCB_INTENTS, inspect as inspect_pcb, new_plan as new_pcb_plan
 from .pcb_execution import approve as approve_pcb, execute as execute_pcb, review as review_pcb, export_files as export_pcb_files
+from .kicad_capture import capture_project as capture_kicad_project, make_snapshot_source
+from .kicad_inspect import inspect as inspect_kicad_snapshot
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="EasyEDA 设计助手；固定查询及方案认可后的受限绘图")
+    parser = argparse.ArgumentParser(description="设计助手；含固定 CAD 查询、KiCad 磁盘快照及受限绘图")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="初始化外部数据目录")
     sub.add_parser("modes", help="列出任务模式和所需输入")
@@ -45,6 +47,20 @@ def main(argv=None) -> int:
     workflow.add_argument("--missing", choices=tuple(QUERY_HINTS), action="append", default=[])
     capability = sub.add_parser("capabilities", help="列出源码固定的操作实现、版本及实测边界")
     capability.add_argument("--editor-version")
+    kicad_capture = sub.add_parser("kicad-capture", help="对指定 KiCad 磁盘工程运行只读网表、ERC、DRC 和 PCB 摘要采集")
+    kicad_capture.add_argument("--project", type=Path, required=True)
+    kicad_capture.add_argument("--schematic", type=Path, required=True)
+    kicad_capture.add_argument("--board", type=Path, required=True)
+    kicad_capture.add_argument("--kicad-cli", type=Path, required=True)
+    kicad_capture.add_argument("--kicad-python", type=Path, required=True)
+    kicad_inspect = sub.add_parser("kicad-inspect", help="在哈希校验的 KiCad 磁盘快照内按位号或网络查询连接")
+    kicad_inspect.add_argument("snapshot", type=Path)
+    kicad_target = kicad_inspect.add_mutually_exclusive_group(required=True)
+    kicad_target.add_argument("--designator")
+    kicad_target.add_argument("--net")
+    kicad_inspect.add_argument("--depth", type=int, default=1)
+    kicad_inspect.add_argument("--limit", type=int, default=100)
+    kicad_inspect.add_argument("--save", action="store_true", help="归档查询结果到外部数据目录")
     pcb_capture = sub.add_parser("pcb-capture", help="只读归档完整PCB图元、层叠、网络、规则和详细DRC")
     pcb_capture.add_argument("--port", type=int)
     pcb_capture.add_argument("--window-id")
@@ -251,6 +267,7 @@ def main(argv=None) -> int:
     inputs = task.add_mutually_exclusive_group()
     inputs.add_argument("--context", type=Path, help="已归档/手动输入的 context JSON")
     inputs.add_argument("--live", action="store_true", help="从已连接的客户端采集上下文")
+    inputs.add_argument("--kicad-snapshot", type=Path, help="把 KiCad 磁盘快照绑定为待复核来源")
     task.add_argument("--port", type=int)
     task.add_argument("--window-id")
     for name in ("validate-task", "handoff"):
@@ -283,6 +300,22 @@ def main(argv=None) -> int:
             result = workflow_guide(args.interaction, args.scope, args.signal, args.missing)
         elif args.command == "capabilities":
             result = capabilities(args.editor_version)
+        elif args.command == "kicad-capture":
+            result = capture_kicad_project(args.project, args.schematic, args.board,
+                                           args.kicad_cli, args.kicad_python)
+        elif args.command == "kicad-inspect":
+            result = inspect_kicad_snapshot(args.snapshot, designator=args.designator,
+                                            net=args.net, depth=args.depth, limit=args.limit)
+            if args.save:
+                path = write_new(initialize() / "kicad-queries" / (new_id("kicad-query") + ".json"), result)
+                result = {"query_path": str(path), "query_sha256": digest(path),
+                          "capture_state": result["capture_state"],
+                          "snapshot_sha256": result["snapshot_sha256"],
+                          "netlist_sha256": result["netlist_sha256"],
+                          "query": result["query"],
+                          "components_returned": len(result["components"]),
+                          "nets_returned": len(result["nets"]),
+                          "truncated": result["truncated"]}
         elif args.command == "pcb-capture":
             record = discover(args.port).pcb_capture(args.window_id, with_drc=not args.without_drc)
             result = {"snapshot_path": str(write_new(initialize() / "pcb-snapshots" /
@@ -467,12 +500,14 @@ def main(argv=None) -> int:
             if not args.live and (args.port is not None or args.window_id is not None):
                 raise ValueError("--port/--window-id 需要 --live")
             context = read_json(args.context) if args.context else None
+            sources = [make_snapshot_source(args.kicad_snapshot)] if args.kicad_snapshot else []
             if args.live:
                 context = discover(args.port).capture(args.window_id)
             if context is not None:
                 validate_context(context)
             result = {"task_path": str(create_task(args.mode, args.goal, args.constraint, context,
-                      interaction=args.interaction, scope=args.scope, signals=args.signal, missing=args.missing))}
+                      interaction=args.interaction, scope=args.scope, signals=args.signal, missing=args.missing,
+                      sources=sources))}
         elif args.command == "validate-task":
             validate_task(read_json(args.task))
             result = {"valid": True, "scope": "仅检查记录结构与引用关系，不验证工程正确性"}
