@@ -12,12 +12,14 @@ import json
 import os
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
 
-from .storage import data_root, external, now, read_json, write_new
+from .storage import PROJECT_ROOT, data_root, external, now, read_json
 
 
 REGISTRY_KIND = "expert-agent-registry"
 SCHEMA_VERSION = 1
+DEFAULT_REGISTRY_PATH = PROJECT_ROOT / "expert-agents.json"
 _ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SECRET_KEYS = {"api_key", "apikey", "access_token", "refresh_token", "secret", "password"}
@@ -74,11 +76,12 @@ def _canonical_digest(value) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def default_registry() -> dict:
+def default_registry(project_id: str | None = None) -> dict:
     """Return an empty, editable registry with role and routing templates."""
     return {
         "schema_version": SCHEMA_VERSION,
         "kind": REGISTRY_KIND,
+        "project_id": project_id,
         "revision": 0,
         "updated_at": now(),
         # This selects a preferred coordinator; a future runtime must separately
@@ -157,7 +160,6 @@ def validate_agent(agent: dict, roles: dict | None = None) -> None:
         _require("\n" not in target and "\r" not in target and "`" not in target,
                  "connection.target 不能包含命令或多行内容")
         if connection["transport"] in {"api", "mcp_http"}:
-            from urllib.parse import urlsplit
             parsed = urlsplit(target)
             _require(parsed.scheme == "https" or
                      (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}),
@@ -189,12 +191,15 @@ def validate_agent(agent: dict, roles: dict | None = None) -> None:
 
 def validate_registry(registry: dict) -> None:
     _require(isinstance(registry, dict), "registry 必须为 JSON 对象")
-    expected = {"schema_version", "kind", "revision", "updated_at", "primary_agent_id",
+    expected = {"schema_version", "kind", "project_id", "revision", "updated_at", "primary_agent_id",
                 "primary_role_id", "role_templates", "routes", "agents", "history", "limitations"}
     _require(set(registry) == expected, "registry 顶层字段不符合 schema_version=1")
     _require(type(registry["schema_version"]) is int and registry["schema_version"] == SCHEMA_VERSION,
              "不支持的 registry schema_version")
     _require(registry["kind"] == REGISTRY_KIND, "registry kind 无效")
+    _require(registry["project_id"] is None or
+             (isinstance(registry["project_id"], str) and bool(registry["project_id"].strip())),
+             "project_id 必须为 null 或非空字符串")
     _require(type(registry["revision"]) is int and registry["revision"] >= 0, "revision 必须为非负整数")
     _string(registry["updated_at"], "updated_at")
     roles = registry["role_templates"]
@@ -248,13 +253,30 @@ def validate_registry(registry: dict) -> None:
 
 def _registry_path(path: Path | None) -> Path:
     if path is None:
-        path = data_root() / "expert-agent-registry.json"
-    return external(Path(path).expanduser().resolve())
+        path = DEFAULT_REGISTRY_PATH
+    resolved = Path(path).expanduser().resolve()
+    _require(resolved.suffix.lower() == ".json", "注册表路径必须使用 .json 扩展名")
+    return resolved
 
 
-def init_registry(path: Path | None = None) -> Path:
-    """Create the editable template without overwriting an existing registry."""
-    return write_new(_registry_path(path), default_registry())
+def init_registry(path: Path | None = None, *, project_id: str | None = None) -> Path:
+    """Create a versionable editable template without overwriting existing data."""
+    target = _registry_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(default_registry(project_id), stream, ensure_ascii=False, indent=2, allow_nan=False)
+        stream.write("\n")
+    return target
+
+
+def init_project_registry(project_path: Path, registry_path: Path | None = None) -> Path:
+    """Create a project-bound registry next to a validated external project record."""
+    project_path = external(Path(project_path).expanduser().resolve(strict=True))
+    project = read_json(project_path)
+    from .project import validate_project
+    validate_project(project)
+    target = registry_path if registry_path is not None else project_path.parent / "expert-agents.json"
+    return init_registry(target, project_id=project["id"])
 
 
 def load_registry(path: Path) -> dict:
@@ -293,7 +315,9 @@ def _commit_revision(path: Path, registry: dict, *, action: str, subject: str,
 @contextmanager
 def _registry_lock(path: Path):
     """Serialize edits across CLI processes; the OS releases the lock on exit."""
-    lock_path = path.with_name(path.name + ".lock")
+    lock_key = hashlib.sha256(str(path).encode("utf-8")).hexdigest()
+    lock_path = external(data_root() / "registry-locks" / (lock_key + ".lock"))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+b") as stream:
         if stream.seek(0, os.SEEK_END) == 0:
             stream.write(b"0")
@@ -419,6 +443,7 @@ def report(registry: dict) -> dict:
         "kind": REGISTRY_KIND,
         "schema_version": registry["schema_version"],
         "revision": registry["revision"],
+        "project_id": registry["project_id"],
         "primary_agent_id": registry["primary_agent_id"],
         "registered_agents": len(registry["agents"]),
         "enabled_agents": sum(agent["enabled"] for agent in registry["agents"]),
@@ -441,8 +466,9 @@ def main(argv=None) -> int:
 
     parser = argparse.ArgumentParser(description="初始化和维护可编辑的专家 Agent 注册表")
     sub = parser.add_subparsers(dest="command", required=True)
-    initialize = sub.add_parser("init", help="在外部数据目录创建可编辑模板，不覆盖已有注册表")
-    initialize.add_argument("--path", type=Path, help="注册表路径；默认写入 easyeda-设计助手-data")
+    initialize = sub.add_parser("init", help="创建可编辑模板，不覆盖已有注册表")
+    initialize.add_argument("--path", type=Path, help="注册表路径；默认项目仓库根目录 expert-agents.json")
+    initialize.add_argument("--project", type=Path, help="校验 project.json 并在其目录创建绑定注册表")
     show = sub.add_parser("show", help="检查注册表并显示 Agent、主控候选和未绑定路由")
     show.add_argument("path", type=Path)
     check = sub.add_parser("validate", help="校验注册表 schema、引用和安全字段")
@@ -466,7 +492,11 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
-            result = {"registry_path": str(init_registry(args.path))}
+            path = init_project_registry(args.project, args.path) if args.project else init_registry(args.path)
+            registry = load_registry(path)
+            result = {"registry_path": str(path), "project_id": registry["project_id"],
+                      "revision": registry["revision"], "role_count": len(registry["role_templates"]),
+                      "route_count": len(registry["routes"]), "registered_agents": len(registry["agents"])}
         elif args.command == "show":
             result = report(load_registry(args.path))
         elif args.command == "validate":

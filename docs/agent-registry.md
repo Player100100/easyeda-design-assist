@@ -4,16 +4,18 @@
 
 ## 初始化和查看
 
-默认注册表写入项目旁 `easyeda-设计助手-data/expert-agent-registry.json`；也可明确指定路径。初始化只创建新文件，遇到已存在的注册表会拒绝覆盖。
+分两种配置位置：不带 `--project` 时，默认注册表写在助手仓库根目录的 `expert-agents.json`，适合版本管理助手级默认角色；带 `--project` 时，默认在该项目档案的目录创建独立注册表并绑定项目 ID。若设计项目有自己的 Git checkout，通过 `--path` 把注册表写入该 checkout 的根目录。注册运行锁和执行记录留在项目数据目录。初始化只创建新文件，遇到已存在的注册表会拒绝覆盖。
 
 ```powershell
 python -B src/register_experts.py init
+python -B src/register_experts.py init --project 'C:\Users\me\easyeda-设计助手-data\projects\project-123\project.json'
+python -B src/register_experts.py init --project 'C:\Users\me\easyeda-设计助手-data\projects\project-123\project.json' --path '.\expert-agents.json'
 python -B src/register_experts.py init --path 'D:\design-project\.agent\registry.json'
 python -B src/register_experts.py show 'D:\design-project\.agent\registry.json'
 python -B src/register_experts.py validate 'D:\design-project\.agent\registry.json'
 ```
 
-初始化模板包含项目主控、需求、证据、架构、原理图、PCB、验证和 CAD 操作等角色，以及工作类型到角色的初始映射。Agent 列表初始为空；尚未注册专家的路由会在 `unresolved_routes` 中提示。
+`init --project` 会先校验既有项目档案，再将其 `project_id` 绑定进注册表。项目档案位于外部 data 目录时，默认注册表也会在那里；如需 Git 管理，指定 `--path <项目源码仓库>/expert-agents.json`。初始化模板包含项目主控、需求、证据、架构、原理图、PCB、验证和 CAD 操作等角色，以及工作类型到角色的初始映射。Agent 列表初始为空；尚未注册专家的路由会在 `unresolved_routes` 中提示。
 
 ## 注册或更新专家
 
@@ -69,7 +71,7 @@ Agent 的 `tool_allowlist` 必须是对应角色模板工具的子集。所有�
 - 注册专家或设为首选主控不会授予 CAD 写入权。
 - `tool_allowlist` 是待运行时执行的声明；当前注册表工具不提供任何模型调用或工具执行。
 - `cad_operator` 只能标记为使用既有受限执行入口；CAD 计划仍须经过当前的方案认可、预检和写后回读。
-- 专家配置、路由和代码都可纳入用户自己的 Git 仓库管理；默认生成数据保存在源码树外，避免把运行记录写进代码 checkout。
+- 专家配置和路由默认在仓库根目录由 Git 管理；运行锁、任务执行数据、模型交互记录和 CAD 快照保存在项目外数据目录。
 - API 密钥、刷新令牌及密码不得保存在注册表或 Git 历史中。
 
 下一阶段是在项目初始化中绑定注册表，为任务生成最小 `ContextPack`，并把各客户端可调用能力封装为 MCP/stdio 服务。之后再引入跨客户端任务领取/交接、活跃主控租约和模型 API 路由。分派层必须消费已有的任务与来源记录，不复制或替代 CAD 认可/执行门禁。

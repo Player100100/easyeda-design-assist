@@ -9,8 +9,8 @@ from contextlib import redirect_stdout
 import io
 from unittest.mock import patch
 
-from easyeda_assist.agent_registry import (DEFAULT_ROUTES, ROLE_TEMPLATES, default_registry,
-                                           init_registry, load_registry, remove_agent, report,
+from easyeda_assist.agent_registry import (DEFAULT_REGISTRY_PATH, DEFAULT_ROUTES, ROLE_TEMPLATES, default_registry,
+                                           init_project_registry, init_registry, load_registry, remove_agent, report,
                                            set_primary_agent, upsert_agent, upsert_route,
                                            validate_registry)
 from easyeda_assist.agent_registry import main
@@ -41,14 +41,38 @@ class AgentRegistryTests(unittest.TestCase):
         self.assertEqual(registry["routes"], DEFAULT_ROUTES)
         self.assertIsNone(registry["primary_agent_id"])
 
-    def test_init_never_overwrites_and_default_path_is_external(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"EASYEDA_ASSIST_DATA_DIR": folder}):
-            path = init_registry()
-            self.assertEqual(path, Path(folder) / "expert-agent-registry.json")
+    def test_init_never_overwrites_and_default_path_is_versionable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = init_registry(Path(folder) / "expert-agents.json")
+            self.assertEqual(path.name, "expert-agents.json")
             initial_bytes = path.read_bytes()
             with self.assertRaises(FileExistsError):
-                init_registry()
+                init_registry(Path(folder) / "expert-agents.json")
             self.assertEqual(path.read_bytes(), initial_bytes)
+        self.assertEqual(DEFAULT_REGISTRY_PATH.name, "expert-agents.json")
+
+    def test_project_initialization_binds_registry_to_validated_project(self):
+        from test_project import design
+
+        with tempfile.TemporaryDirectory() as folder:
+            project_dir = Path(folder) / "project"
+            project_dir.mkdir()
+            project_path = project_dir / "project.json"
+            project_path.write_text(json.dumps(design()), encoding="utf-8")
+            registry_path = init_project_registry(project_path)
+            registry = load_registry(registry_path)
+            self.assertEqual(registry_path.parent, project_dir)
+            self.assertEqual(registry["project_id"], "p1")
+            self.assertEqual(registry["agents"], [])
+            versioned_path = Path(folder) / "tracked" / "expert-agents.json"
+            self.assertEqual(init_project_registry(project_path, versioned_path), versioned_path.resolve())
+
+    def test_registry_lock_is_kept_out_of_source_checkout(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+                os.environ, {"EASYEDA_ASSIST_DATA_DIR": str(Path(folder) / "runtime-data")}):
+            path = init_registry(Path(folder) / "registry.json")
+            upsert_agent(path, agent(), expected_revision=0)
+            self.assertFalse(path.with_name(path.name + ".lock").exists())
 
     def test_register_update_routes_and_primary_are_revisioned(self):
         with tempfile.TemporaryDirectory() as folder:
