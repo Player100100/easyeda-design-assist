@@ -14,6 +14,7 @@ from easyeda_assist.agent_registry import (DEFAULT_REGISTRY_PATH, DEFAULT_ROUTES
                                            set_primary_agent, upsert_agent, upsert_route,
                                            resolve_route, validate_registry)
 from easyeda_assist.agent_registry import main
+from easyeda_assist.guidance import guide
 
 
 def agent(agent_id="codex-main", role_id="project_orchestrator", *, transport="manual",
@@ -41,6 +42,9 @@ class AgentRegistryTests(unittest.TestCase):
         self.assertEqual(registry["agents"], [])
         self.assertEqual(registry["routes"], DEFAULT_ROUTES)
         self.assertIsNone(registry["primary_agent_id"])
+        self.assertIn("pcb_layout_designer", ROLE_TEMPLATES)
+        self.assertIn("pcb_routing_designer", ROLE_TEMPLATES)
+        self.assertNotIn("pcb_designer", ROLE_TEMPLATES)
 
     def test_init_never_overwrites_and_default_path_is_versionable(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -156,6 +160,31 @@ class AgentRegistryTests(unittest.TestCase):
             self.assertEqual(resolution["role_id"], "component_selection_analyst")
             self.assertEqual(resolution["candidate_agents"][0]["id"], "selector-api")
             self.assertEqual(report(load_registry(path))["route_resolutions"][3]["status"], "resolved")
+
+    def test_pcb_routes_resolve_separate_roles_and_inherited_knowledge(self):
+        registry = default_registry()
+        layout = resolve_route(registry, "pcb_layout")
+        routing = resolve_route(registry, "pcb_routing")
+        self.assertEqual(layout["role_id"], "pcb_layout_designer")
+        self.assertEqual(layout["knowledge_files"], ["docs/playbooks/pcb-layout.md"])
+        self.assertEqual(routing["role_id"], "pcb_routing_designer")
+        self.assertEqual(routing["knowledge_files"], ["docs/playbooks/pcb-routing.md"])
+        self.assertEqual(resolve_route(registry, "pcb_design")["role_id"], "pcb_layout_designer")
+
+    def test_role_guides_load_only_the_assigned_pcb_specialist_knowledge(self):
+        layout = guide("pcb", role_id="pcb_layout_designer")
+        routing = guide("pcb", role_id="pcb_routing_designer")
+        self.assertIn("PCB 布局专家知识", layout)
+        self.assertIn("布线可达性", layout)
+        self.assertIn("晶体/陶瓷谐振器", layout)
+        self.assertNotIn("PCB 布线专家知识", layout)
+        self.assertIn("PCB 布线专家知识", routing)
+        self.assertNotIn("PCB 布局专家知识", routing)
+
+    def test_pcb_task_guide_preloads_both_specialist_playbooks(self):
+        content = guide("pcb")
+        self.assertIn("PCB 布局专家知识", content)
+        self.assertIn("PCB 布线专家知识", content)
 
     def test_cli_init_register_show_validate_and_revision_guard(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -23,6 +23,7 @@ from .schematic import neighborhood
 from .storage import digest, external, initialize, new_id, now, read_json, write_new
 from .tasks import create_task, handoff
 from .workflow import INTERACTIONS, SCOPES, SIGNALS, QUERY_HINTS, workflow_guide
+from .agent_registry import ROLE_TEMPLATES
 from .operations import capabilities
 from .queries import QUERY_NAMES
 from .traceability import plan_trace
@@ -238,6 +239,8 @@ def main(argv=None) -> int:
             command.add_argument("--reason", required=True)
     guidance = sub.add_parser("guide", help="读取 agent 工程工作指引")
     guidance.add_argument("--mode", choices=tuple(MODES), required=True)
+    guidance.add_argument("--role-id", choices=tuple(sorted(ROLE_TEMPLATES)),
+                           help="按注册专家角色加载 docs/ 下的继承知识")
     connect = sub.add_parser("connect", help="启动 bridge 并等待嘉立创 EDA API Gateway 接入")
     connect.add_argument("--timeout", type=float, default=60, help="等待客户端秒数，0 表示只启动 bridge")
     connect.add_argument("--skill-dir", type=Path, help="已安装 easyeda-api-skill 目录")
@@ -461,7 +464,8 @@ def main(argv=None) -> int:
         elif args.command == "project-revise":
             result = {"project_path": str(revise_project(args.previous, args.current, args.reason))}
         elif args.command == "guide":
-            result = {"mode": args.mode, "guide": guide(args.mode)}
+            result = {"mode": args.mode, "role_id": args.role_id,
+                      "guide": guide(args.mode, role_id=args.role_id)}
         elif args.command == "status":
             bridge = discover(args.port)
             result = {"port": bridge.port, "health": bridge.health(), "windows": bridge.windows()}

@@ -26,7 +26,8 @@ candidate Agent(s)
 | `component_selection_analyst` | 器件选型 | 工况、额定值、封装、供货和替代要求 | 候选比较、推荐、适用边界、风险 | 只读证据，提出 recommendation |
 | `architecture_designer` | 架构与拓扑 | 需求、模块、接口、预算和证据 | 模块划分、电源树、拓扑候选、取舍和风险 | 读项目/任务/CAD/手册，提出方案 |
 | `schematic_designer` | 原理图设计 | 已核实器件/引脚/网络、架构决定 | 原理图局部修改计划、连接差异和布局要求 | 生成 drawing plan/candidate，不直接写 |
-| `pcb_designer` | PCB 与层叠 | 原理图网表、板框、层叠、制造规则、电流/速率 | 分区、层分工、关键回路、布局/布线计划 | 生成 PCB plan/candidate，不直接写 |
+| `pcb_layout_designer` | PCB 布局设计 | 原理图网表、板框/机械、层叠、器件手册和 route intent | 功能分区、器件相对位置、特殊器件要求、布线走廊/逃线可行性 | 继承 `docs/playbooks/pcb-layout.md`；生成布局计划，不直接写 |
+| `pcb_routing_designer` | PCB 布线设计 | 通过人工布局检查的 placement map、route intent、网类/层叠/规则 | 关键网络路径、层/回流/换层建议、普通网络方案和布线报告 | 继承 `docs/playbooks/pcb-routing.md`；不能自行移动器件或改层叠 |
 | `integration_reviewer` | 集成复核 | 各模块结果、共享电源/时序/接口、变更影响 | 跨模块问题、依赖影响、集成 review targets | 只读项目、查询和 audit |
 | `verification_analyst` | 电气/几何验证 | 前后快照、网表、ERC/DRC、候选差异 | 差异报告、未匹配项、验证动作和风险 | 确定性 audit/report 优先 |
 | `release_reviewer` | 制造与发布复核 | 冻结工程、BOM/CPL/Gerber、版本和验证记录 | 发布清单、制造复核、遗留风险和发布建议 | 只读 audit/report，提出 release review |
@@ -46,7 +47,9 @@ candidate Agent(s)
 | `component_selection` | `component_selection_analyst` | 比较器件和替代 |
 | `architecture` | `architecture_designer` | 模块边界、拓扑、电源预算 |
 | `schematic_design` | `schematic_designer` | 原理图局部方案 |
-| `pcb_design` | `pcb_designer` | 层叠、布局、关键网络、制造约束 |
+| `pcb_design` | `pcb_layout_designer` | 兼容旧任务名；先进入 PCB 布局评审 |
+| `pcb_layout` | `pcb_layout_designer` | 板框、层叠、器件特殊要求、布线可达性和布局候选 |
+| `pcb_routing` | `pcb_routing_designer` | 通过布局检查后的关键网络与普通网络布线 |
 | `integration_review` | `integration_reviewer` | 跨模块和变更影响复核 |
 | `verification` | `verification_analyst` | 网表/ERC/DRC/候选差异 |
 | `manufacturing_release` | `release_reviewer` | 制造包和发布复核 |
@@ -81,6 +84,8 @@ candidate Agent(s)
 ```powershell
 python -B src/register_experts.py resolve '.design-assist/expert-agents.json' component_selection
 ```
+
+角色的可继承知识通过 `role_templates.<role_id>.knowledge_files` 指向仓库 `docs/` 下的相对 Markdown 文件。`resolve` 会在角色结果中返回知识文件引用；当前 `guide --mode pcb` 把两个 PCB 专家 playbook 都装入 PCB task brief，待任务运行时分派后可只加载被指派角色对应的知识。路径必须留在仓库 `docs/` 下，不能通过配置指定任意绝对路径。
 
 解析结果中的 `candidate_agents` 只表示配置候选。运行时还必须依次检查：
 

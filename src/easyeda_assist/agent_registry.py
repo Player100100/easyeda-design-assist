@@ -49,9 +49,15 @@ ROLE_TEMPLATES = {
         "name": "原理图设计", "responsibility": "基于已核实连接与器件依据，形成局部原理图修改方案。",
         "allowed_tools": ["query.read", "datasheet.read", "drawing_plan.propose", "candidate.prepare"],
     },
-    "pcb_designer": {
-        "name": "PCB 设计", "responsibility": "分析层叠、布局、关键回路、布线和制造限制。",
-        "allowed_tools": ["query.read", "pcb_plan.propose", "candidate.prepare", "audit.read"],
+    "pcb_layout_designer": {
+        "name": "PCB 布局设计", "responsibility": "分析板框与机械边界、层叠/参考平面、功能分区、器件特殊要求和布线可达性，提出可布线的布局方案。",
+        "allowed_tools": ["project.read", "query.read", "datasheet.read", "pcb_plan.propose", "candidate.prepare", "audit.read"],
+        "knowledge_files": ["docs/playbooks/pcb-layout.md"],
+    },
+    "pcb_routing_designer": {
+        "name": "PCB 布线设计", "responsibility": "在已评审布局与制造约束下规划关键网络、回流、阻抗、线宽/层切换及普通网络布线。",
+        "allowed_tools": ["project.read", "query.read", "datasheet.read", "pcb_plan.propose", "candidate.prepare", "audit.read"],
+        "knowledge_files": ["docs/playbooks/pcb-routing.md"],
     },
     "verification_analyst": {
         "name": "验证与审核", "responsibility": "检查网表、DRC、差异、证据和未验证风险。",
@@ -78,7 +84,10 @@ DEFAULT_ROUTES = [
     {"work_type": "component_selection", "role_id": "component_selection_analyst"},
     {"work_type": "architecture", "role_id": "architecture_designer"},
     {"work_type": "schematic_design", "role_id": "schematic_designer"},
-    {"work_type": "pcb_design", "role_id": "pcb_designer"},
+    # pcb_design is a compatibility alias for the first PCB planning stage.
+    {"work_type": "pcb_design", "role_id": "pcb_layout_designer"},
+    {"work_type": "pcb_layout", "role_id": "pcb_layout_designer"},
+    {"work_type": "pcb_routing", "role_id": "pcb_routing_designer"},
     {"work_type": "integration_review", "role_id": "integration_reviewer"},
     {"work_type": "verification", "role_id": "verification_analyst"},
     {"work_type": "manufacturing_release", "role_id": "release_reviewer"},
@@ -135,6 +144,25 @@ def _string_list(value, label: str) -> None:
     _require(isinstance(value, list) and all(isinstance(x, str) and x.strip() for x in value),
              f"{label} 必须是非空字符串数组")
     _require(len(value) == len(set(value)), f"{label} 不允许重复")
+
+
+def _knowledge_files(value, label: str) -> None:
+    _require(isinstance(value, list) and all(isinstance(x, str) and x.strip() for x in value),
+             f"{label} 必须是相对 docs/ 的文件路径数组")
+    _require(len(value) == len(set(value)), f"{label} 不允许重复")
+    from pathlib import PurePosixPath, PureWindowsPath
+
+    root = PROJECT_ROOT.resolve()
+    for item in value:
+        relative = PurePosixPath(item)
+        windows = PureWindowsPath(item)
+        _require(not relative.is_absolute() and not windows.is_absolute() and
+                 relative.parts and relative.parts[0] == "docs" and
+                 all(part not in {"", ".", ".."} for part in relative.parts),
+                 f"{label} 仅允许仓库内 docs/ 下的相对路径")
+        target = (root / Path(*relative.parts)).resolve()
+        _require((target == root or root in target.parents) and target.is_file(),
+                 f"{label} 引用的知识文件不存在或越界：{item}")
 
 
 def _no_secret_values(value, path="registry") -> None:
@@ -222,11 +250,14 @@ def validate_registry(registry: dict) -> None:
     _require(isinstance(roles, dict) and bool(roles), "role_templates 必须为非空对象")
     for role_id, role in roles.items():
         _identifier(role_id, "role_id")
-        _require(isinstance(role, dict) and set(role) == {"name", "responsibility", "allowed_tools"},
+        required_fields = {"name", "responsibility", "allowed_tools"}
+        _require(isinstance(role, dict) and required_fields <= set(role) <= required_fields | {"knowledge_files"},
                  f"role_templates.{role_id} 字段无效")
         _string(role["name"], f"role_templates.{role_id}.name")
         _string(role["responsibility"], f"role_templates.{role_id}.responsibility")
         _string_list(role["allowed_tools"], f"role_templates.{role_id}.allowed_tools")
+        if "knowledge_files" in role:
+            _knowledge_files(role["knowledge_files"], f"role_templates.{role_id}.knowledge_files")
     _identifier(registry["primary_role_id"], "primary_role_id")
     _require(registry["primary_role_id"] in roles, "primary_role_id 未定义")
     agents = registry["agents"]
@@ -476,6 +507,7 @@ def resolve_route(registry: dict, work_type: str) -> dict:
                   for agent in agents]
     return {"work_type": work_type, "role_id": route["role_id"],
             "role": deepcopy(role), "status": "resolved" if candidates else "unresolved",
+            "knowledge_files": deepcopy(role.get("knowledge_files", [])),
             "candidate_agents": candidates,
             "limitations": ["仅根据 registry 配置筛选启用 Agent；未检查客户端在线、认证、lease 或模型可用性。",
                             "CAD 写入仍需既有 plan/approval/preflight/readback 门禁。"]}

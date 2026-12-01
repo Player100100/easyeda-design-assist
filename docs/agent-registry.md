@@ -59,6 +59,17 @@ python -B src/register_experts.py resolve 'D:\design-project\.agent\registry.jso
 
 `show`/`validate` 的 `route_resolutions` 会列出每个默认工作类型当前的候选 Agent；`status=unresolved` 表示角色尚未注册启用 Agent。没有候选时不会自动交给主控或任意模型。
 
+PCB 专家拆分为 `pcb_layout_designer` 和 `pcb_routing_designer`，对应 `pcb_layout`/`pcb_routing` 路由；旧 `pcb_design` 工作类型保留为先进入布局阶段的兼容映射。角色可在 `knowledge_files` 中指定仓库 `docs/` 下的 Markdown 知识，`resolve` 返回这些知识文件引用。旧注册表中的 `pcb_designer` 不会静默迁移；应检查实际 Agent 职责后重新绑定到布局或布线角色。
+
+按专家角色读取对应知识：
+
+```powershell
+python -B src/design_assist.py guide --mode pcb --role-id pcb_layout_designer
+python -B src/design_assist.py guide --mode pcb --role-id pcb_routing_designer
+```
+
+PCB `new-task` brief 默认附上布局和布线两份专家 playbook；将来分派给一个具体专家时，主控可用 `guide --role-id` 只生成相应角色知识。布局知识包含可布线性和晶振等敏感器件规则，布线知识要求遵守布局检查点确认的 route corridor。
+
 ## 修改任务路由
 
 路由定义只把工作类型映射到已登记的角色。新路由和更新路由都使用同一命令；重复的 `work_type` 会更新原记录。
