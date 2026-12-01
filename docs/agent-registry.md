@@ -1,0 +1,75 @@
+# 专家 Agent 注册表
+
+本文件描述面向多客户端/多模型协作的第一步：用标准 JSON 注册专家角色、连接方式和任务路由。当前实现是**可编辑的配置与校验工具**，尚不启动客户端、调用 API 或自动分派任务。
+
+## 初始化和查看
+
+默认注册表写入项目旁 `easyeda-设计助手-data/expert-agent-registry.json`；也可明确指定路径。初始化只创建新文件，遇到已存在的注册表会拒绝覆盖。
+
+```powershell
+python -B src/register_experts.py init
+python -B src/register_experts.py init --path 'D:\design-project\.agent\registry.json'
+python -B src/register_experts.py show 'D:\design-project\.agent\registry.json'
+python -B src/register_experts.py validate 'D:\design-project\.agent\registry.json'
+```
+
+初始化模板包含项目主控、需求、证据、架构、原理图、PCB、验证和 CAD 操作等角色，以及工作类型到角色的初始映射。Agent 列表初始为空；尚未注册专家的路由会在 `unresolved_routes` 中提示。
+
+## 注册或更新专家
+
+`register` 用 Agent 的稳定 `id` 新增或更新定义。先用 `show` 读取当前 `revision`，再把它作为 `--expected-revision`；每次成功修改都会增加 revision，并记录变更对象的前后摘要。文件级互斥锁和版本比较用于防止两个注册操作互相覆盖。更新现有专家时仍使用同一个 ID。
+
+定义文件示例：
+
+```json
+{
+  "id": "codex-main",
+  "name": "Codex 项目主控",
+  "role_id": "project_orchestrator",
+  "kind": "client_agent",
+  "connection": {
+    "transport": "manual",
+    "adapter_id": "codex",
+    "target": "当前 Codex 工作区"
+  },
+  "capabilities": ["project_coordination", "reasoning"],
+  "tool_allowlist": ["project.read", "task.read", "task.update", "query.read"],
+  "enabled": true,
+  "priority": 100,
+  "context_budget_tokens": 64000
+}
+```
+
+```powershell
+python -B src/register_experts.py register 'D:\design-project\.agent\registry.json' '.\codex-main.json' --expected-revision 0
+python -B src/register_experts.py set-primary 'D:\design-project\.agent\registry.json' codex-main --expected-revision 1
+```
+
+同一角色可以注册多个 Agent。`priority` 是后续调度器可用的优先级描述；当前不会自动选择其中之一。`primary_agent_id` 是偏好的主控配置，实际活跃会话仍须由未来运行时通过租约独占领取，不能只凭配置判断哪个客户端当前持有控制权。
+
+## 修改任务路由
+
+路由定义只把工作类型映射到已登记的角色。新路由和更新路由都使用同一命令；重复的 `work_type` 会更新原记录。
+
+```json
+{
+  "work_type": "datasheet_research",
+  "role_id": "evidence_analyst"
+}
+```
+
+```powershell
+python -B src/register_experts.py route 'D:\design-project\.agent\registry.json' '.\datasheet-route.json' --expected-revision 2
+```
+
+Agent 的 `tool_allowlist` 必须是对应角色模板工具的子集。所有连接参数都是描述信息：注册表拒绝 shell 命令、未知字段和密钥，不会据此执行进程或 API 请求。MCP/API 连接需要后续添加经过审核的适配器；凭据放在环境变量或操作系统凭据库中。
+
+## 权限与验证边界
+
+- 注册专家或设为首选主控不会授予 CAD 写入权。
+- `tool_allowlist` 是待运行时执行的声明；当前注册表工具不提供任何模型调用或工具执行。
+- `cad_operator` 只能标记为使用既有受限执行入口；CAD 计划仍须经过当前的方案认可、预检和写后回读。
+- 专家配置、路由和代码都可纳入用户自己的 Git 仓库管理；默认生成数据保存在源码树外，避免把运行记录写进代码 checkout。
+- API 密钥、刷新令牌及密码不得保存在注册表或 Git 历史中。
+
+下一阶段是在项目初始化中绑定注册表，为任务生成最小 `ContextPack`，并把各客户端可调用能力封装为 MCP/stdio 服务。之后再引入跨客户端任务领取/交接、活跃主控租约和模型 API 路由。分派层必须消费已有的任务与来源记录，不复制或替代 CAD 认可/执行门禁。
