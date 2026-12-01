@@ -37,6 +37,10 @@ ROLE_TEMPLATES = {
         "name": "证据查证", "responsibility": "查阅手册、CAD 事实及已有证据，并标注来源和适用条件。",
         "allowed_tools": ["query.read", "datasheet.read", "evidence.propose"],
     },
+    "component_selection_analyst": {
+        "name": "器件选型", "responsibility": "按工况、额定值、封装、供货和替代风险比较器件候选。",
+        "allowed_tools": ["query.read", "datasheet.read", "recommendation.propose"],
+    },
     "architecture_designer": {
         "name": "架构与拓扑", "responsibility": "分析模块边界、接口、预算、拓扑和风险。",
         "allowed_tools": ["project.read", "task.read", "query.read", "datasheet.read", "recommendation.propose"],
@@ -53,6 +57,14 @@ ROLE_TEMPLATES = {
         "name": "验证与审核", "responsibility": "检查网表、DRC、差异、证据和未验证风险。",
         "allowed_tools": ["query.read", "audit.run", "report.read"],
     },
+    "integration_reviewer": {
+        "name": "集成复核", "responsibility": "复核跨模块接口、共享电源/时序、依赖影响和集成缺陷。",
+        "allowed_tools": ["project.read", "task.read", "query.read", "audit.run", "report.read"],
+    },
+    "release_reviewer": {
+        "name": "发布与制造复核", "responsibility": "核对制造包、版本清单、发布证据和遗留风险。",
+        "allowed_tools": ["project.read", "audit.run", "report.read", "release.propose"],
+    },
     "cad_operator": {
         "name": "CAD 操作", "responsibility": "通过已有固定 CAD 计划接口执行并回读获认可的操作。",
         "allowed_tools": ["drawing_plan.read", "cad.execute_gated", "audit.run"],
@@ -60,12 +72,16 @@ ROLE_TEMPLATES = {
 }
 
 DEFAULT_ROUTES = [
+    {"work_type": "project_coordination", "role_id": "project_orchestrator"},
     {"work_type": "requirements", "role_id": "requirements_analyst"},
     {"work_type": "datasheet_research", "role_id": "evidence_analyst"},
+    {"work_type": "component_selection", "role_id": "component_selection_analyst"},
     {"work_type": "architecture", "role_id": "architecture_designer"},
     {"work_type": "schematic_design", "role_id": "schematic_designer"},
     {"work_type": "pcb_design", "role_id": "pcb_designer"},
+    {"work_type": "integration_review", "role_id": "integration_reviewer"},
     {"work_type": "verification", "role_id": "verification_analyst"},
+    {"work_type": "manufacturing_release", "role_id": "release_reviewer"},
     {"work_type": "cad_execution", "role_id": "cad_operator"},
 ]
 
@@ -435,10 +451,41 @@ def upsert_route(path: Path, route: dict, *, expected_revision: int) -> dict:
                           before=before, after=route, expected_revision=expected_revision)
 
 
+def resolve_route(registry: dict, work_type: str) -> dict:
+    """Resolve work type -> role -> enabled registered Agent candidates.
+
+    Resolution is descriptive only. It does not claim a session lease, start a
+    client, call a provider, or authorize a CAD operation.
+    """
+    validate_registry(registry)
+    _identifier(work_type, "work_type")
+    route = next((item for item in registry["routes"] if item["work_type"] == work_type), None)
+    if route is None:
+        raise ValueError(f"未注册工作类型：{work_type}")
+    role = registry["role_templates"][route["role_id"]]
+    agents = [agent for agent in registry["agents"]
+              if agent["enabled"] and agent["role_id"] == route["role_id"]]
+    agents.sort(key=lambda item: (-item["priority"], item["id"]))
+    candidates = [{"id": agent["id"], "name": agent["name"], "kind": agent["kind"],
+                   "connection": {"transport": agent["connection"]["transport"],
+                                  "adapter_id": agent["connection"]["adapter_id"]},
+                   "model": deepcopy(agent.get("model")), "capabilities": list(agent["capabilities"]),
+                   "tool_allowlist": list(agent["tool_allowlist"]),
+                   "priority": agent["priority"],
+                   "context_budget_tokens": agent["context_budget_tokens"]}
+                  for agent in agents]
+    return {"work_type": work_type, "role_id": route["role_id"],
+            "role": deepcopy(role), "status": "resolved" if candidates else "unresolved",
+            "candidate_agents": candidates,
+            "limitations": ["仅根据 registry 配置筛选启用 Agent；未检查客户端在线、认证、lease 或模型可用性。",
+                            "CAD 写入仍需既有 plan/approval/preflight/readback 门禁。"]}
+
+
 def report(registry: dict) -> dict:
     validate_registry(registry)
     active_roles = {agent["role_id"] for agent in registry["agents"] if agent["enabled"]}
     unresolved_routes = [route for route in registry["routes"] if route["role_id"] not in active_roles]
+    resolutions = [resolve_route(registry, route["work_type"]) for route in registry["routes"]]
     return {
         "kind": REGISTRY_KIND,
         "schema_version": registry["schema_version"],
@@ -448,6 +495,7 @@ def report(registry: dict) -> dict:
         "registered_agents": len(registry["agents"]),
         "enabled_agents": sum(agent["enabled"] for agent in registry["agents"]),
         "routes": deepcopy(registry["routes"]),
+        "route_resolutions": resolutions,
         "unresolved_routes": unresolved_routes,
         "role_templates": deepcopy(registry["role_templates"]),
         "agents": deepcopy(registry["agents"]),
@@ -473,6 +521,9 @@ def main(argv=None) -> int:
     show.add_argument("path", type=Path)
     check = sub.add_parser("validate", help="校验注册表 schema、引用和安全字段")
     check.add_argument("path", type=Path)
+    resolve = sub.add_parser("resolve", help="显示工作类型解析到的角色和启用 Agent 候选")
+    resolve.add_argument("path", type=Path)
+    resolve.add_argument("work_type")
     register = sub.add_parser("register", help="新增或更新专家；相同 id 会更新现有定义")
     register.add_argument("path", type=Path)
     register.add_argument("definition", type=Path, help="Agent JSON 定义文件")
@@ -502,6 +553,8 @@ def main(argv=None) -> int:
         elif args.command == "validate":
             registry = load_registry(args.path)
             result = {"valid": True, **report(registry)}
+        elif args.command == "resolve":
+            result = resolve_route(load_registry(args.path), args.work_type)
         elif args.command == "register":
             updated = upsert_agent(args.path, _read_record(args.definition),
                                    expected_revision=args.expected_revision)

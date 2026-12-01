@@ -49,6 +49,16 @@ python -B src/register_experts.py set-primary 'D:\design-project\.agent\registry
 
 同一角色可以注册多个 Agent。`priority` 是后续调度器可用的优先级描述；当前不会自动选择其中之一。`primary_agent_id` 是偏好的主控配置，实际活跃会话仍须由未来运行时通过租约独占领取，不能只凭配置判断哪个客户端当前持有控制权。
 
+## 角色目录与解析
+
+核心角色、默认工作类型和“work_type → role_id → candidate Agent”的定位规则见[专家 Agent 目录](expert-agent-catalog.md)。注册层只负责配置解析；实际运行时还要检查 adapter 在线、认证、模型、上下文预算和主控 lease。
+
+```powershell
+python -B src/register_experts.py resolve 'D:\design-project\.agent\registry.json' component_selection
+```
+
+`show`/`validate` 的 `route_resolutions` 会列出每个默认工作类型当前的候选 Agent；`status=unresolved` 表示角色尚未注册启用 Agent。没有候选时不会自动交给主控或任意模型。
+
 ## 修改任务路由
 
 路由定义只把工作类型映射到已登记的角色。新路由和更新路由都使用同一命令；重复的 `work_type` 会更新原记录。

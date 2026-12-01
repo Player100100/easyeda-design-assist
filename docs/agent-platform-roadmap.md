@@ -178,4 +178,4 @@ design-project-data/                  # 源码 checkout 外的运行数据
 
 - [项目架构](architecture.md) · [当前工作流](workflow.md) · [首期交互/追踪构建](workflow-build.md)
 - [Agent 工程协作约定](agent-guide.md) · [绘图授权与执行门禁](autodraw-policy.md) · [KiCad 能力边界](kicad-equivalence.md)
-- [专家注册表使用](agent-registry.md) · [任务档案](task-record.md) · [项目设计档案](project-design.md)
+- [专家注册表使用](agent-registry.md) · [专家 Agent 目录](expert-agent-catalog.md) · [任务档案](task-record.md) · [项目设计档案](project-design.md)

@@ -12,20 +12,21 @@ from unittest.mock import patch
 from easyeda_assist.agent_registry import (DEFAULT_REGISTRY_PATH, DEFAULT_ROUTES, ROLE_TEMPLATES, default_registry,
                                            init_project_registry, init_registry, load_registry, remove_agent, report,
                                            set_primary_agent, upsert_agent, upsert_route,
-                                           validate_registry)
+                                           resolve_route, validate_registry)
 from easyeda_assist.agent_registry import main
 
 
 def agent(agent_id="codex-main", role_id="project_orchestrator", *, transport="manual",
-          adapter_id="codex", target="codex-workspace", enabled=True, priority=100):
+          adapter_id="codex", target="codex-workspace", enabled=True, priority=100,
+          capabilities=None, tool_allowlist=None):
     return {
         "id": agent_id,
         "name": "Codex workspace",
         "role_id": role_id,
         "kind": "client_agent",
         "connection": {"transport": transport, "adapter_id": adapter_id, "target": target},
-        "capabilities": ["project_coordination", "reasoning"],
-        "tool_allowlist": ["project.read", "task.read"],
+        "capabilities": capabilities or ["project_coordination", "reasoning"],
+        "tool_allowlist": tool_allowlist or ["project.read", "task.read"],
         "enabled": enabled,
         "priority": priority,
         "context_budget_tokens": 64000,
@@ -136,8 +137,25 @@ class AgentRegistryTests(unittest.TestCase):
     def test_report_surfaces_unbound_routes_without_claiming_dispatch(self):
         data = report(default_registry())
         self.assertEqual(len(data["unresolved_routes"]), len(DEFAULT_ROUTES))
+        self.assertEqual(len(data["route_resolutions"]), len(DEFAULT_ROUTES))
         self.assertEqual(data["registered_agents"], 0)
         self.assertTrue(any("do not launch" in item for item in data["limitations"]))
+
+    def test_route_resolution_maps_work_to_enabled_agent_candidates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = init_registry(Path(folder) / "registry.json")
+            selector = agent(
+                agent_id="selector-api", role_id="component_selection_analyst",
+                adapter_id="openai", transport="api", target="https://api.example.test/v1",
+                capabilities=["datasheet_search", "component_selection"],
+                tool_allowlist=["query.read", "datasheet.read", "recommendation.propose"],
+                priority=900)
+            upsert_agent(path, selector, expected_revision=0)
+            resolution = resolve_route(load_registry(path), "component_selection")
+            self.assertEqual(resolution["status"], "resolved")
+            self.assertEqual(resolution["role_id"], "component_selection_analyst")
+            self.assertEqual(resolution["candidate_agents"][0]["id"], "selector-api")
+            self.assertEqual(report(load_registry(path))["route_resolutions"][3]["status"], "resolved")
 
     def test_cli_init_register_show_validate_and_revision_guard(self):
         with tempfile.TemporaryDirectory() as folder:
