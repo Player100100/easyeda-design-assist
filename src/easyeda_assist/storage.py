@@ -39,7 +39,8 @@ def data_root() -> Path:
 
 def initialize() -> Path:
     root = data_root()
-    for name in ("tasks", "contexts", "handoffs"):
+    for name in ("tasks", "contexts", "handoffs", "context-packs", "model-runs", "layer-states",
+                 "task-packets", "task-results"):
         external(root / name).mkdir(parents=True, exist_ok=True)
     return root
 

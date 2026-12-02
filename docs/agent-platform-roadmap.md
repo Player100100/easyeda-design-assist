@@ -8,6 +8,15 @@
 
 本路线图规划目标架构和实施顺序，不把规划中的功能表述为当前能力。当前已落地的先决条件是可编辑的专家注册表和路由配置，见[专家注册表](agent-registry.md)。
 
+## 当前实现状态（2026-12-02）
+
+- **已实现：协作记录契约与显式项目绑定（P1）。** `collaboration_assist.py` 提供版本化 TaskPacket、TaskResult、ContextPack、ModelRun、LayerState 和 project-agent-binding；项目档案、checkout registry 与任务包以 project ID、registry revision 和 SHA256 关联。旧 Task/Project schema 保持兼容。
+- **已实现：ContextPack 与 usage 记录基础（P2 离线基础）。** ContextPack 只纳入任务摘要、模式 playbook、项目摘要/点选对象和显式文本证据；完整 CAD context 默认仅保留哈希引用，重复正文只保存一次。ModelRun 手工记录客户端/provider usage，可汇总重复上下文、token、成本、时延和 fallback；真实客户端基线待接入。
+- **已有初版：只读 MCP stdio bridge（P3 协议基础）。** 提供项目/任务/指引/ContextPack 校验/usage/lease-status 固定只读 tools；本地 JSON-RPC 测试通过，真实 Codex/Antigravity session 及自动 usage 回传尚未核验。
+- **已有初版：单一主控 lease（P4 存储基础）。** 仅已启用的 `project_orchestrator` 可按主控偏好领取；实现 OS 锁、epoch、TTL、heartbeat、release 与显式 handoff。过期 takeover 不重放 CAD 动作；后台续租、client session 检测和真实 failover 尚未实现。
+- **尚未实现：真实客户端/API runtime 和强制工具权限。** 尚未完成客户端 session 验收、API provider 调用、自动 usage 回传、工具 allowlist 强制执行或结果自动 review。
+- **明确暂停：多子 Agent 自动调度。** TaskPacket 固定 `subagents_enabled=false`；代表任务验证 hash-bound 上下文与交接方案前，不实现或启用自动子 Agent 分派。
+
 ## 设计原则
 
 1. **项目记录是协作事实源。** task、project、决策、证据、计划、认可、执行与反馈继续使用版本化档案和来源哈希。客户端会话或模型记忆不是工程事实源。
@@ -143,11 +152,11 @@ design-project-data/                  # 源码 checkout 外的运行数据
 | 阶段 | 目标与范围 | 可审阅产物 | 验收条件 / 明确不做 |
 |---|---|---|---|
 | P0 注册配置基础（已完成） | 注册角色、Agent 声明、修改 route、偏好主控、revision 历史、敏感字段校验 | `agent_registry.py`、`register_experts.py`、schema 文档和离线测试；分支 `feat/expert-agent-registry` | 497 项全量测试在实施时通过；注册表不会启动命令、调用 API 或授权 CAD 写入。**实际 Git 提交状态以当前分支日志为准，不在文档虚构 commit id。** |
-| P1 配置收敛与 ContextPack 契约 | role/config schema 版本与兼容读取；定义 TaskPacket、TaskResult、ContextPack、ModelRun 和 LayerState 记录格式；项目 archive 到项目 checkout 的显式 mapping | schema/example、reader/validator、fixtures、迁移说明 | 可由 project/task + 指定 evidence 生成同一 hash-bound pack；旧 task/project 可读取；不调用模型/客户端；未知映射不猜路径 |
-| P2 使用量和分层工作流基线 | context 段统计、provider usage 事件、分层状态/依赖/影响登记；先做离线构建、估算与现有任务对照 | usage report、5–10 个代表任务的基准包、layer dependency/review report | 每次运行可重建被消费的上下文引用；至少分别覆盖 selection、schematic、PCB；不丢身份、证据或 gate；目标相对基线降低可审计的输入 token，具体目标基于实测确认 |
-| P3 单一只读工具桥接 | 暴露只读 task/project/context/query/datasheet/capability/guide 工具；首个 target client 以 MCP stdio 验证 | 服务端、client setup guide、最小接入示例、工具级权限映射 | disconnect 后项目档案可恢复；工具不接收任意代码/路径逃逸；同任务可从 CLI 与首个 client 得到同一只读 evidence refs；无 CAD 写工具 |
-| P4 Project init 与主控 lease/handoff | 项目绑定 registry、适配器预检、单主控租约、子任务 claim/result、显式 resume/handoff | 项目 init report、运行状态存储、lease/事件状态图、failover fixture | 并发只能一个主控；续租/过期可恢复；过期 CAD 执行被标 uncertain 并阻断 replay；init 不静默安装插件/改全局文件 |
-| P5 专家任务调度与 review | role/work_type route、parallel-read-only 子任务、固定 TaskPacket、主控整合和冲突处理 | route policy、专家适配器界面、结果校验和 replayable fixture | 候选为空时停止；模型结果未经主控校验不写 project state；高风险、依赖任务和共享 CAD 写入串行；工具 allowlist 从描述变为可测试 enforced policy |
+| P1 配置收敛与 ContextPack 契约（已完成） | 版本化 TaskPacket/TaskResult/ContextPack/ModelRun/LayerState；project ID 绑定 checkout registry；hash-bound 最小上下文 | `collaboration.py`、`context_pack.py`、`collaboration_assist.py`、协作数据契约与测试 | 同一 task/project/证据产生相同 content hash；原文可重建；重复正文只传一次；旧 Task/Project schema 兼容；路径映射显式指定 |
+| P2 用量记录与分层基线（usage 记录已实现，真实客户端基线待接入） | ContextPack 内容规模/重复引用；ModelRun token、provider/model、tool calls、latency、cost、fallback；按 task/project/benchmark 报告 | usage report 与 selection/schematic/PCB 代表 case | unknown 保持 null；损坏/丢失引用显式报告；真实 client/provider 自动采集与质量对照待实测；多子 Agent 暂停 |
+| P3 单一只读工具桥接（协议原型已完成） | 固定只读 task/project/context-validation/usage/guide tools，MCP stdio | `mcp_readonly.py`、工具清单、stdio 测试 | 本地 JSON-RPC 测试通过；真实 client 配置、session resume/cancel 与自动 usage 回传待实测；无任意路径或 CAD 写工具 |
+| P4 Project init 与唯一主控（lease 基础已完成） | 显式 project binding；主控 lease、TTL/heartbeat、显式 release/handoff 与审计事件 | lease/event records、CLI、并发/过期测试 | 并发 claim 仅一方成功；expired takeover 使用新 epoch，不 replay CAD；hash drift 阻断 heartbeat；真实 client failover/session resume 待实测 |
+| P5 单主控分层与权限执行（多子 Agent 自动调度暂停） | 单主控逐阶段构建 ContextPack、使用一个 executor、归档 TaskResult；依 checkpoint 等待用户 | 阶段状态、route preview、adapter capability matrix | 上下文方案未验证前不开发自动多子 Agent 分派；无 executor 即停止；CAD 仍走独立认可门禁 |
 | P6 多 provider API 路由 | 两个 mock provider 后接首个真实 provider，结构化输出、usage/cost/latency、可见 retry/fallback、预算保护 | ProviderAdapter、路由记录、质量/成本基准集、secret 来源说明 | 支持按任务条件稳定路由；secret 不落盘；fallback 生成新运行；相同 case 比较结果质量与 token/成本；模型不直接获得 CAD write permission |
 | P7 第二客户端与选择性扩展 | 验证第二类 client adapter 和其 MCP/会话能力；按 evidence 扩展 PCB 与产品级分层 | capability matrix、跨客户端 handoff 场景、实际延迟/恢复测量 | 不假设 IDE 支持未文档化的 session/agent invocation；用户选客户端作为主控，跨客户端 handoff 通过项目事件而非隐式消息 |
 | P8 端到端试点与发布 | 选择一份获准的脱敏/测试设计，贯穿需求→证据→拓扑→具体 CAD candidate→验证→回顾 | end-to-end task archive、指标和差距清单 | 逐层查看人机选择、来源链、token、主控切换、项目 dirty/save unknown、CAD 实测边界；外部工程师复核；不以 fixture/mock/DRC=0 宣称工程正确 |
@@ -162,7 +171,7 @@ design-project-data/                  # 源码 checkout 外的运行数据
 
 ## 首个下一步
 
-从 P1 开始，而不是立刻连上多个商业客户端或模型。先定义并测试 `TaskPacket`、`TaskResult`、`ContextPack`、`ModelRun`、`LayerState` 的版本化 schema；把 registry 由“可维护目录”升级为“可被项目初始化消费的明确定义”，同时明确 registry 与 design project Git checkout 的绑定。暂不改 EasyEDA/KiCad 写接口，也不触碰任何真实 CAD 文档。
+P1 已完成，P2 已有 usage 手工归档和可复算报告基础。下一步接入一个客户端的只读 MCP/stdio 工具与 client-reported usage，再用同一 ContextPack 完成 selection、schematic、PCB 代表任务，比较质量、证据完整度、token、工具次数、时延和成本。多子 Agent 自动启用/分派继续暂停，直到 hash-bound 上下文方案经代表任务验证。
 
 ## 风险和待决事项
 
