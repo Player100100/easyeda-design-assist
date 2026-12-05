@@ -68,7 +68,7 @@ python -B src/design_assist.py guide --mode pcb --role-id pcb_layout_designer
 python -B src/design_assist.py guide --mode pcb --role-id pcb_routing_designer
 ```
 
-PCB `new-task` brief 默认附上布局和布线两份专家 playbook；将来分派给一个具体专家时，主控可用 `guide --role-id` 只生成相应角色知识。布局知识包含可布线性和晶振等敏感器件规则，布线知识要求遵守布局检查点确认的 route corridor。
+PCB `new-task` brief 使用紧凑格式并默认加载布局阶段知识；使用 `--pcb-phase routing` 创建布线阶段任务，brief 只加载布线知识。查询指引时可用 `guide --mode pcb --compact-pcb` 或 `guide --mode pcb --pcb-phase routing`。完整 PCB playbook 仍说明布局与布线的阶段边界，专家知识按当前阶段加载。布局知识包含可布线性和晶振等敏感器件规则，布线知识遵守布局检查点确认的 route corridor。
 
 ## 修改任务路由
 

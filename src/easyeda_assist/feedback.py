@@ -15,6 +15,17 @@ from .storage import data_root, external, initialize, new_id, now, read_json, wr
 from .traceability import canonical_digest, plan_trace
 
 
+def origin_review_targets(project, origin, needs_review):
+    """Both CAD providers propagate review through the same explicit project graph."""
+    seeds = {"decisions/" + item["id"] for item in origin["decisions"]
+             if any(d["id"] == item["id"] for d in project["decisions"])}
+    if origin["task"] is not None:
+        seeds.update("tasks/" + item["id"] for item in project["tasks"]
+                     if item.get("task_id") == origin["task"]["task_id"])
+    return [{"object": key, "reviewed_against": review_digest(project, key), "review_required": needs_review}
+            for key in affected_objects(project, seeds)]
+
+
 def drawing_feedback(project, plan, comparison_path: Path | None = None):
     trace = plan_trace(project, plan)
     result, comparison, comparison_ref = trace["result"], None, None
@@ -65,15 +76,9 @@ def drawing_feedback(project, plan, comparison_path: Path | None = None):
     else:
         raise ValueError("执行结果状态不受支持，不能生成完成反馈")
     origin = plan.get("origin") or {"task": None, "decisions": []}
-    seeds = {"decisions/" + item["id"] for item in origin["decisions"]
-             if any(d["id"] == item["id"] for d in project["decisions"])}
-    if origin["task"] is not None:
-        seeds.update("tasks/" + item["id"] for item in project["tasks"]
-                     if item.get("task_id") == origin["task"]["task_id"])
     needs_review = (trace["needs_review"] or status != "verified" or comparison is None or
                     not comparison["no_observed_regressions"] or not comparison["freshness_established"])
-    targets = [{"object": key, "reviewed_against": review_digest(project, key), "review_required": needs_review}
-               for key in affected_objects(project, seeds)]
+    targets = origin_review_targets(project, origin, needs_review)
     validation_items = []
     evidence_path = run_dir / "origin-task-evidence.json"
     if result is not None and origin["task"] and evidence_path.is_file():

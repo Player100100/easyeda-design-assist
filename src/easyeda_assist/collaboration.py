@@ -17,6 +17,7 @@ import subprocess
 import uuid
 
 from .storage import digest, new_id, now, read_json
+from .contracts import validate_task
 
 SCHEMA_VERSION = 1
 RECORD_KINDS = {
@@ -247,7 +248,7 @@ def validate_model_run(record: dict) -> None:
     fields = {"schema_version", "kind", "model_run_id", "project_id", "task_id", "context_pack_sha256",
               "executor_kind", "executor_id", "provider", "model_id", "status", "usage_source", "usage",
               "tool_calls", "latency_ms", "cost_usd", "benchmark_case_id", "fallback_from_run_id",
-              "fallback_reason", "created_at", "record_sha256"}
+              "fallback_reason", "failure_class", "response_validation", "created_at", "record_sha256"}
     _validate_record_header(record, "model-run", fields, "record_sha256")
     _identifier(record["model_run_id"], "model_run_id")
     _identifier(record["task_id"], "task_id")
@@ -266,7 +267,7 @@ def validate_model_run(record: dict) -> None:
         _require(value is None or type(value) is int and value >= 0, f"usage.{key} 必须是非负整数或 null")
     _require(record["usage_source"] != "unknown" or all(value is None for value in usage.values()),
              "unknown usage_source 不得声明 token 数")
-    _require(usage["cached_input_tokens"] is None or usage["input_tokens"] is not None and
+    _require(usage["cached_input_tokens"] is None or usage["input_tokens"] is None or
              usage["cached_input_tokens"] <= usage["input_tokens"],
              "cached_input_tokens 不得大于已报告 input_tokens")
     for key in ("tool_calls", "latency_ms"):
@@ -283,6 +284,10 @@ def validate_model_run(record: dict) -> None:
              "fallback_reason 必须是字符串或 null")
     _require((record["fallback_from_run_id"] is None) == (record["fallback_reason"] is None),
              "fallback run 必须同时记录来源和原因")
+    _require(record["failure_class"] is None or isinstance(record["failure_class"], str),
+             "failure_class 必须是字符串或 null")
+    _require(record["response_validation"] in {"not_applicable", "accepted", "rejected"},
+             "response_validation 无效")
 
 
 def validate_record(record: dict) -> None:
@@ -758,6 +763,11 @@ def create_task_packet(task: dict, *, task_sha256: str, context_pack: dict,
 def create_task_result(packet: dict, *, summary: str, status: str, evidence_refs=(), assumptions=(), risks=(),
                        validation_steps=(), unknowns=(), author_kind="manual", author_id="primary") -> dict:
     validate_task_packet(packet)
+    allowed_evidence = {item["id"]: item["sha256"] for item in packet["input_refs"]}
+    for item in evidence_refs:
+        _require(isinstance(item, dict) and set(item) == {"id", "sha256"}, "evidence_ref 字段无效")
+        _require(allowed_evidence.get(item["id"]) == item["sha256"],
+                 "evidence_ref 必须逐字匹配 TaskPacket 的输入哈希")
     result = seal_record({
         "schema_version": SCHEMA_VERSION,
         "kind": "task-result",
@@ -806,7 +816,7 @@ def create_model_run(*, project_id: str | None, task_id: str, context_pack_sha25
                      status: str = "completed", usage_source: str = "unknown", input_tokens=None,
                      output_tokens=None, cached_input_tokens=None, tool_calls=None, latency_ms=None,
                      cost_usd=None, benchmark_case_id=None, fallback_from_run_id=None,
-                     fallback_reason=None) -> dict:
+                     fallback_reason=None, failure_class=None, response_validation="not_applicable") -> dict:
     record = seal_record({
         "schema_version": SCHEMA_VERSION,
         "kind": "model-run",
@@ -828,6 +838,8 @@ def create_model_run(*, project_id: str | None, task_id: str, context_pack_sha25
         "benchmark_case_id": benchmark_case_id,
         "fallback_from_run_id": fallback_from_run_id,
         "fallback_reason": fallback_reason,
+        "failure_class": failure_class,
+        "response_validation": response_validation,
         "created_at": now(),
     })
     validate_model_run(record)

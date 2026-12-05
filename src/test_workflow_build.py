@@ -20,7 +20,8 @@ from easyeda_assist.project import SECTIONS, project_impact, object_digest, vali
 from easyeda_assist.storage import read_json, write_new, digest
 from easyeda_assist.tasks import create_task
 from easyeda_assist.traceability import make_origin, plan_trace, execution_project_digest
-from easyeda_assist.workflow import context, validate_workflow, workflow_guide
+from easyeda_assist.workflow import (checkpoint_ids, context, validate_workflow,
+                                     workflow_guide)
 import test_drawing_execution as execution_fixtures
 
 
@@ -59,6 +60,55 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(any("等待用户答复" in step for step in result["decision_protocol"]))
         self.assertFalse(result["cad_write_authorized"])
         self.assertEqual(workflow_guide("advice")["decision_protocol"], [])
+
+    def test_co_decision_uses_task_method_and_human_checkpoints(self):
+        selection = workflow_guide("co_decision", scope="component", task_mode="selection")
+        self.assertEqual(selection["task_mode"], "selection")
+        self.assertEqual(selection["human_checkpoints"], ["selection_review"])
+        self.assertTrue(any("selection" in step for step in selection["decision_protocol"]))
+        self.assertTrue(any("选型人工检查点" in step for step in selection["decision_protocol"]))
+
+        schematic = workflow_guide("co_decision", scope="module", task_mode="schematic")
+        self.assertEqual(schematic["human_checkpoints"], ["selection_review", "schematic_review"])
+
+        pcb = workflow_guide("co_decision", scope="board", task_mode="pcb")
+        self.assertEqual(pcb["human_checkpoints"], [
+            "selection_review", "schematic_review", "pcb_layout_review", "pcb_routing_review"])
+        self.assertEqual(checkpoint_ids("datasheet"), [])
+        self.assertFalse(workflow_guide("advice", task_mode="pcb")["human_checkpoint_specs"])
+
+    def test_checkpoint_plan_is_rejected_when_tampered(self):
+        record = context("co_decision", task_mode="pcb")
+        record["human_checkpoints"] = ["selection_review"]
+        with self.assertRaises(ValueError):
+            validate_workflow(record)
+
+    def test_checkpoint_records_require_user_decision_and_enforce_order(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"EASYEDA_ASSIST_DATA_DIR": folder}):
+            path = create_task("pcb", "review board", [], interaction="co_decision")
+            task = read_json(path)
+            validate_task(task)
+            missing = deepcopy(task)
+            missing.pop("checkpoint_records")
+            with self.assertRaisesRegex(ValueError, "必须记录全部适用"):
+                validate_task(missing)
+            unaccepted = deepcopy(task)
+            unaccepted["status"] = "accepted"
+            with self.assertRaisesRegex(ValueError, "全部适用人工检查点通过"):
+                validate_task(unaccepted)
+            task["checkpoint_records"][0].update(
+                status="passed", decision="accepted", decision_record="用户确认选型候选 A")
+            task["checkpoint_records"][1].update(
+                status="passed", decision="accepted", decision_record="用户确认原理图")
+            validate_task(task)
+            task["checkpoint_records"][0].update(status="pending", decision="pending", decision_record="")
+            with self.assertRaisesRegex(ValueError, "前置人工检查点未通过"):
+                validate_task(task)
+            task["checkpoint_records"][0].update(
+                status="passed", decision="accepted", decision_record="用户确认选型候选 A")
+            task["checkpoint_records"][1].update(status="passed", decision="pending")
+            with self.assertRaisesRegex(ValueError, "status 与用户 decision 不一致"):
+                validate_task(task)
 
     def test_inconsistent_scope_and_unknown_signals_are_rejected(self):
         invalid = context(signals=["cross_board"])
@@ -99,6 +149,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("协同绘制（collaborative）", brief)
             self.assertIn("分析范围：product", brief)
             validate_task(task)
+            self.assertNotIn("task_mode", task["workflow"])
+            self.assertNotIn("checkpoint_records", task)
             del task["workflow"]
             validate_task(task)  # Old records remain readable.
 
@@ -113,6 +165,34 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("推荐项和有意义的候选项", brief)
             self.assertIn("等待用户答复", brief)
             self.assertIn("decision_point", brief)
+            self.assertIn("选型人工检查点", brief)
+            self.assertEqual(task["checkpoint_records"][0]["status"], "pending")
+            self.assertEqual(task["workflow"]["human_checkpoints"], ["selection_review"])
+            validate_task(task)
+
+    def test_pcb_co_decision_task_records_four_human_checkpoints(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"EASYEDA_ASSIST_DATA_DIR": folder}):
+            path = create_task("pcb", "review board", [], interaction="co_decision", scope="board")
+            task = read_json(path)
+            self.assertEqual(task["pcb_phase"], "layout")
+            self.assertEqual(task["workflow"]["human_checkpoints"], [
+                "selection_review", "schematic_review", "pcb_layout_review", "pcb_routing_review"])
+            self.assertEqual(len(task["checkpoint_records"]), 4)
+            brief = (path.parent / "brief.md").read_text(encoding="utf-8")
+            for text in ("选型人工检查点", "原理图绘制人工检查点", "PCB 布局人工检查点", "PCB 布线人工检查点"):
+                self.assertIn(text, brief)
+            self.assertIn("PCB 布局专家知识", brief)
+            self.assertNotIn("PCB 布线专家知识", brief)
+            validate_task(task)
+
+    def test_pcb_routing_task_loads_routing_knowledge_only(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"EASYEDA_ASSIST_DATA_DIR": folder}):
+            path = create_task("pcb", "route the interface", [], pcb_phase="routing")
+            task = read_json(path)
+            brief = (path.parent / "brief.md").read_text(encoding="utf-8")
+            self.assertEqual(task["pcb_phase"], "routing")
+            self.assertIn("PCB 布线专家知识", brief)
+            self.assertNotIn("PCB 布局专家知识", brief)
             validate_task(task)
 
     def test_newer_client_cannot_select_legacy_or_unvalidated_source(self):

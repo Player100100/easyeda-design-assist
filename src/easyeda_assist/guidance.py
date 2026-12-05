@@ -27,20 +27,24 @@ def _role_knowledge(role_id: str, role_templates: dict | None = None) -> str:
     return '\n\n'.join(sections)
 
 
-def guide(mode: str, *, role_id: str | None = None, role_templates: dict | None = None) -> str:
+def guide(mode: str, *, role_id: str | None = None, role_templates: dict | None = None,
+          pcb_phase: str | None = None, compact_pcb: bool = False) -> str:
     if mode not in MODES:
         raise ValueError('未知任务模式')
     docs = PROJECT_ROOT / 'docs'
-    content = ((docs / 'agent-guide.md').read_text(encoding='utf-8') + '\n\n' +
-               (docs / 'playbooks' / (mode + '.md')).read_text(encoding='utf-8'))
+    base = '' if compact_pcb and mode == 'pcb' else (docs / 'agent-guide.md').read_text(encoding='utf-8') + '\n\n'
+    content = base + (docs / 'playbooks' / (mode + '.md')).read_text(encoding='utf-8')
+    if pcb_phase is not None and mode != 'pcb':
+        raise ValueError('pcb_phase 仅适用于 PCB 指引')
+    if pcb_phase is not None and pcb_phase not in {'layout', 'routing'}:
+        raise ValueError('pcb_phase 必须是 layout 或 routing')
+    if role_id is not None and pcb_phase is not None:
+        raise ValueError('role_id 与 pcb_phase 不能同时指定')
     if role_id is not None:
         extra = _role_knowledge(role_id, role_templates)
     elif mode == 'pcb':
-        # Until task dispatch exists, PCB task packets preload both specialist
-        # playbooks. Role-specific dispatch can load only its own knowledge.
-        extra = '\n\n'.join(filter(None, (
-            _role_knowledge('pcb_layout_designer', role_templates),
-            _role_knowledge('pcb_routing_designer', role_templates))))
+        role = 'pcb_routing_designer' if pcb_phase == 'routing' else 'pcb_layout_designer'
+        extra = _role_knowledge(role, role_templates)
     else:
         extra = ''
     return content + ('\n\n' + extra if extra else '')

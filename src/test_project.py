@@ -240,6 +240,9 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(record["workflow"]["interaction"], "co_decision")
             self.assertIn("协同决策流程", brief)
             self.assertIn("等待用户答复", brief)
+            for checkpoint in ("选型人工检查点", "原理图绘制人工检查点",
+                               "PCB 布局人工检查点", "PCB 布线人工检查点"):
+                self.assertIn(checkpoint, brief)
             self.assertIn("不驱动实时对话", brief)
 
     def test_review_is_invalidated_by_upstream_change_even_if_consumer_unchanged(self):

@@ -15,6 +15,8 @@
 
 `interaction` 为 `advice/collaborative/co_decision`；`analysis_scope` 为 `component/module/board/product`。范围信号必须被所声明尺度覆盖，不允许未知或重复信号。`missing_facts` 是下一步查证提示，不能代替原有 `missing_inputs`；后者仍控制任务与所选建议是否具备生成计划所需的输入。新任务 brief 显示交互模式、有效尺度和信号。`co_decision` brief 还包含按依赖逐项给推荐、候选并等待用户决策的协议；CLI 生成指引，不驱动实时对话。
 
+新建协同决策任务的 `workflow.task_mode` 为 `datasheet/selection/topology/schematic/pcb/local-check` 之一，并按此模式裁剪 `workflow.human_checkpoints`。选型任务设置器件候选检查，原理图任务设置选型和原理图检查，PCB 任务依次设置选型、原理图、布局和布线检查；`datasheet` 和 `local-check` 没有默认检查点。每项 `checkpoint_records` 记录 `pending/passed/rejected/deferred`、`decision` 和 `decision_record`；状态/决定必须成对，前一检查点未通过时后一项只能保持 pending，全部适用检查点通过前不能把协同决策任务标记为 `accepted`。验证器只检查档案状态，不自动暂停对话或给 CAD 授权。非协同决策和旧任务不要求这些字段。
+
 新计划可通过 `origin.task` 保存任务绝对路径、文件原始字节 SHA256、任务 ID 和所选建议摘要，通过 `origin.decisions` 保存项目决策摘要。预检重新校验，任务文件任何字节变化或决策变化均要求复核。执行时另存原任务字节及结果来源，`drawing-trace` 返回反馈，不自动将任务或建议标为已验证/采纳。独立来源附件不会自动冻结；具体绘图方案仍需真实认可。见[首期构建](workflow-build.md)。
 
 每条 recommendation 至少包括：

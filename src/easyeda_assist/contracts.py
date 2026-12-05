@@ -80,9 +80,51 @@ def validate_task(task):
         require(nonempty(task.get(key)), f"任务缺少 {key}")
     require(task.get("mode") in MODES, "未知任务模式")
     require(task.get("status") in TASK_STATES, "未知任务状态")
+    if "pcb_phase" in task:
+        require(task["mode"] == "pcb" and task["pcb_phase"] in {"layout", "routing"},
+                "pcb_phase 仅允许 PCB 任务使用 layout 或 routing")
     if "workflow" in task:
         from .workflow import validate_workflow
         validate_workflow(task["workflow"])
+        if task["workflow"].get("interaction") == "co_decision" and "task_mode" in task["workflow"]:
+            require("checkpoint_records" in task,
+                    "新协同决策任务必须记录全部适用人工检查点")
+    if "checkpoint_records" in task:
+        from .workflow import checkpoint_ids, checkpoint_specs
+        checkpoints = task["checkpoint_records"]
+        require(isinstance(checkpoints, list), "checkpoint_records 必须是数组")
+        ids = [item.get("id") for item in checkpoints if isinstance(item, dict)]
+        require(len(ids) == len(checkpoints) and len(ids) == len(set(ids)),
+                "checkpoint_records 必须是含唯一 id 的对象数组")
+        workflow = task.get("workflow", {})
+        require(workflow.get("interaction") == "co_decision" and isinstance(workflow.get("task_mode"), str),
+                "checkpoint_records 仅允许绑定带 task_mode 的 co_decision 任务")
+        expected = checkpoint_ids(workflow["task_mode"], workflow["interaction"])
+        require(ids == expected, "checkpoint_records 必须按任务模式记录全部适用人工检查点")
+        expected_specs = checkpoint_specs(workflow["task_mode"], workflow["interaction"])
+        previous_passed = True
+        for item, spec in zip(checkpoints, expected_specs):
+            require(set(item) == {"id", "stage", "status", "decision", "decision_record"},
+                    "checkpoint_record 字段无效")
+            require(item["status"] in {"pending", "passed", "rejected", "deferred"},
+                    "checkpoint status 无效")
+            require(item["decision"] in {"pending", "accepted", "rejected", "deferred"},
+                    "checkpoint decision 无效")
+            require(item["stage"] == spec["stage"], "checkpoint stage 与工作任务模式不符")
+            state_pairs = {"pending": "pending", "passed": "accepted",
+                           "rejected": "rejected", "deferred": "deferred"}
+            require(item["decision"] == state_pairs[item["status"]],
+                    "checkpoint status 与用户 decision 不一致")
+            if item["status"] != "pending":
+                require(nonempty(item["decision_record"]),
+                        "已处理的人工检查点必须记录 decision_record")
+            if not previous_passed:
+                require(item["status"] == "pending",
+                        "前置人工检查点未通过，后续检查点必须保持 pending")
+            previous_passed = item["status"] == "passed"
+        if task.get("status") == "accepted":
+            require(all(item["status"] == "passed" for item in checkpoints),
+                    "协同决策任务不能在全部适用人工检查点通过前标为 accepted")
     for key in ("constraints", "missing_inputs"):
         require(strings(task.get(key)), f"{key} 必须是字符串数组")
     context = task.get("context")

@@ -14,6 +14,7 @@ from .storage import data_root, read_json
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "easyeda-design-assist", "version": "0.1.0"}
+MAX_CONTEXT_SEGMENT_RESPONSE_BYTES = 512 * 1024
 
 TOOLS = [
     {"name": "list_modes", "description": "列出项目工作模式和基本输入要求。",
@@ -39,6 +40,17 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "task_id": {"type": "string"}, "pack_id": {"type": "string"}},
          "required": ["task_id", "pack_id"], "additionalProperties": False},
+     "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}},
+    {"name": "inspect_context_pack", "description": "读取 ContextPack 的段落清单和哈希，不返回证据正文。",
+     "inputSchema": {"type": "object", "properties": {
+         "task_id": {"type": "string"}, "pack_id": {"type": "string"}},
+         "required": ["task_id", "pack_id"], "additionalProperties": False},
+     "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}},
+    {"name": "read_context_segment", "description": "按 segment ID 渐进读取一段已裁剪上下文，单段最多 512 KiB。",
+     "inputSchema": {"type": "object", "properties": {
+         "task_id": {"type": "string"}, "pack_id": {"type": "string"},
+         "segment_id": {"type": "string"}},
+         "required": ["task_id", "pack_id", "segment_id"], "additionalProperties": False},
      "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}},
     {"name": "usage_report", "description": "只读汇总已归档的客户端/provider usage。",
      "inputSchema": {"type": "object", "properties": {
@@ -141,6 +153,44 @@ def call_tool(name: str, arguments=None) -> dict:
                 "content_sha256": pack["content_sha256"], "role_id": pack["role_id"],
                 "segment_count": len(pack["segments"]),
                 "unique_content_utf8_bytes": pack["unique_content_utf8_bytes"]}
+    if name == "inspect_context_pack":
+        _no_extra(args, {"task_id", "pack_id"}, {"task_id", "pack_id"})
+        _identifier(args["task_id"], "task_id")
+        _identifier(args["pack_id"], "pack_id")
+        pack = read_json(root / "context-packs" / args["task_id"] / f"{args['pack_id']}.json")
+        validate_context_pack(pack)
+        if pack["task_id"] != args["task_id"] or pack["pack_id"] != args["pack_id"]:
+            raise ValueError("ContextPack ID 与归档位置不匹配")
+        return {"task_id": pack["task_id"], "pack_id": pack["pack_id"],
+                "content_sha256": pack["content_sha256"], "policy_version": pack["policy_version"],
+                "role_id": pack["role_id"], "segment_count": len(pack["segments"]),
+                "segments": [{key: segment[key] for key in ("id", "purpose", "source_ref", "source_sha256",
+                                                              "content_sha256", "char_count", "utf8_bytes",
+                                                              "duplicate_of")}
+                             for segment in pack["segments"]],
+                "omitted_refs": pack["omitted_refs"]}
+    if name == "read_context_segment":
+        _no_extra(args, {"task_id", "pack_id", "segment_id"}, {"task_id", "pack_id", "segment_id"})
+        for key in ("task_id", "pack_id", "segment_id"):
+            _identifier(args[key], key)
+        pack = read_json(root / "context-packs" / args["task_id"] / f"{args['pack_id']}.json")
+        validate_context_pack(pack)
+        if pack["task_id"] != args["task_id"] or pack["pack_id"] != args["pack_id"]:
+            raise ValueError("ContextPack ID 与归档位置不匹配")
+        segment = next((item for item in pack["segments"] if item["id"] == args["segment_id"]), None)
+        if segment is None:
+            raise ValueError("segment_id 不属于该 ContextPack")
+        if segment["text"] is None:
+            return {"segment_id": segment["id"], "duplicate_of": segment["duplicate_of"],
+                    "content_sha256": segment["content_sha256"],
+                    "hint": "这是完全重复正文；使用 duplicate_of 指向的 segment 读取一次即可。"}
+        if segment["utf8_bytes"] > MAX_CONTEXT_SEGMENT_RESPONSE_BYTES:
+            raise ValueError(f"segment 超过 MCP 单段上限 {MAX_CONTEXT_SEGMENT_RESPONSE_BYTES} bytes；请重建为更小的证据片段")
+        return {"task_id": pack["task_id"], "pack_id": pack["pack_id"],
+                "content_sha256": pack["content_sha256"], "segment_id": segment["id"],
+                "purpose": segment["purpose"], "source_ref": segment["source_ref"],
+                "source_sha256": segment["source_sha256"], "segment_content_sha256": segment["content_sha256"],
+                "text": segment["text"]}
     if name == "usage_report":
         _no_extra(args, {"task_id", "project_id"})
         return usage_report(task_id=args.get("task_id"), project_id=args.get("project_id"))

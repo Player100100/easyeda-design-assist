@@ -10,7 +10,8 @@ from pathlib import Path
 from .contracts import validate_task
 from .storage import PROJECT_ROOT, digest, external, initialize, new_id, now, read_json, write_new
 from .operations import POLICY_OPERATIONS
-from .workflow import DECISION_PROTOCOL, context as workflow_context, validate_workflow
+from .workflow import (checkpoint_instructions, context as workflow_context,
+                       decision_protocol_for, validate_workflow)
 
 PROJECT_STATES = {"framing", "architecture", "design", "integration", "verification", "released"}
 PRIORITIES = {"must", "should", "could"}
@@ -169,6 +170,20 @@ def validate_project(project):
         for field in ("reference", "locator", "description"):
             if not text_value(source.get(field)):
                 raise ValueError(f"来源 {source['id']} 缺少 {field}")
+        if source.get("kind") == "kicad_snapshot":
+            if source.get("backend") != "kicad" or source.get("capture_state") not in {"disk_files", "live_ipc"}:
+                raise ValueError(f"KiCad 来源 {source['id']} backend/capture_state 无效")
+            snapshot_hash = source.get("snapshot_sha256")
+            if not isinstance(snapshot_hash, str) or len(snapshot_hash) != 64 or any(
+                    char not in "0123456789abcdef" for char in snapshot_hash):
+                raise ValueError(f"KiCad 来源 {source['id']} snapshot_sha256 无效")
+            artifacts = source.get("artifact_hashes")
+            if not isinstance(artifacts, list) or any(
+                    not isinstance(item, dict) or not text_value(item.get("file")) or
+                    not isinstance(item.get("sha256"), str) or len(item["sha256"]) != 64 or
+                    any(char not in "0123456789abcdef" for char in item["sha256"])
+                    for item in artifacts):
+                raise ValueError(f"KiCad 来源 {source['id']} artifact_hashes 无效")
     for risk in project.get("risks", []):
         if not text_value(risk.get("statement")) or risk.get("status") not in {"open", "mitigating", "closed", "accepted"}:
             raise ValueError(f"风险 {risk['id']} 缺少 statement 或 status 无效")
@@ -206,8 +221,11 @@ def new_project(name: str, goal: str, *, interaction="advice", scope="board"):
     if interaction == "co_decision":
         decision_instructions = (
             "\n\n## 协同决策流程\n\n"
-            + "\n".join(f"{index}. {step}" for index, step in enumerate(DECISION_PROTOCOL, 1))
+            + "\n".join(f"{index}. {step}" for index, step in enumerate(decision_protocol_for(), 1))
+            + "\n\n### 设计阶段人工检查点\n\n"
+            + "\n".join(checkpoint_instructions(None, interaction))
             + "\n\n将候选、推荐、用户选择与理由记录在对应 decisions；只在用户明确选择后更新状态。"
+              "人工检查结果记录在相关任务的 checkpoint_records；检查通过不等于绘图方案认可或 CAD 写入授权。"
               "此档案生成指引，不驱动实时对话或自动替用户作决定。"
         )
     project_readme = (
@@ -360,6 +378,12 @@ def revise_project(previous_path: Path, current_path: Path, reason: str) -> Path
 def project_review(project, project_path: Path | None = None) -> dict:
     validate_project(project)
     findings = []
+    from .kicad_project import review_bound_sources
+    source_reports = review_bound_sources(project)
+    for source in source_reports:
+        if source["status"] == "needs_review":
+            findings.append({"stage": "design", "object": "sources/" + str(source["source_id"]),
+                             "message": source.get("reason", "KiCad 来源 snapshot/artifact 已变化")})
 
     def missing(stage, target, message):
         findings.append({"stage": stage, "object": target, "message": message})
@@ -468,6 +492,7 @@ def project_review(project, project_path: Path | None = None) -> dict:
              for stage in sorted(PROJECT_STATES)}
     return {"project_id": project["id"], "status": project["status"], "findings": findings,
             "stage_record_reviews": gates, "tasks": task_reports, "review_targets": review_targets,
+            "sources": source_reports,
             "engineering_approval": "not_assessed",
             "limitations": ["仅报告记录缺项、显式依赖与关联任务哈希；不判定阶段通过或工程正确。",
                             "技术数值、测试充分性与证据原件真实性需人工/专项工具核验。"]}

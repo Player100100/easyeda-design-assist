@@ -181,10 +181,20 @@ class AgentRegistryTests(unittest.TestCase):
         self.assertIn("PCB 布线专家知识", routing)
         self.assertNotIn("PCB 布局专家知识", routing)
 
-    def test_pcb_task_guide_preloads_both_specialist_playbooks(self):
-        content = guide("pcb")
-        self.assertIn("PCB 布局专家知识", content)
-        self.assertIn("PCB 布线专家知识", content)
+    def test_pcb_task_guide_loads_only_the_selected_phase(self):
+        layout = guide("pcb")
+        routing = guide("pcb", pcb_phase="routing")
+        self.assertIn("PCB 布局专家知识", layout)
+        self.assertNotIn("PCB 布线专家知识", layout)
+        self.assertIn("PCB 布线专家知识", routing)
+        self.assertNotIn("PCB 布局专家知识", routing)
+        compact = guide("pcb", compact_pcb=True)
+        self.assertIn("PCB 布局专家知识", compact)
+        self.assertLess(len(compact), len(layout))
+        with self.assertRaisesRegex(ValueError, "仅适用于 PCB"):
+            guide("schematic", pcb_phase="layout")
+        with self.assertRaisesRegex(ValueError, "不能同时指定"):
+            guide("pcb", role_id="pcb_layout_designer", pcb_phase="routing")
 
     def test_cli_init_register_show_validate_and_revision_guard(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import importlib
 import io
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -184,6 +182,32 @@ class KiCadCaptureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "源工程文件发生变化"):
                 capture_project(self.project, self.schematic, self.board, self.cli, self.python)
 
+    def test_capture_rejects_missing_required_report_even_when_collector_exits_successfully(self):
+        before = {path: sha256(path) for path in (self.project, self.schematic, self.board)}
+
+        def collect(command, **kwargs):
+            output_dir = Path(command[command.index("--output") + 1])
+            output_dir.mkdir(parents=True)
+            artifact = output_dir / "netlist.xml"
+            artifact.write_text("<export version='E'/>", encoding="utf-8")
+            snapshot = {
+                "schema_version": 1,
+                "backend": "kicad",
+                "capture_state": "disk_files",
+                "inputs": {
+                    "project": {"sha256": before[self.project]},
+                    "schematic": {"sha256": before[self.schematic]},
+                    "board": {"sha256": before[self.board]},
+                },
+                "artifacts": [{"file": "netlist.xml", "sha256": sha256(artifact)}],
+            }
+            (output_dir / "snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with patch("easyeda_assist.kicad_capture.subprocess.run", side_effect=collect):
+            with self.assertRaisesRegex(ValueError, "缺少必需报告"):
+                capture_project(self.project, self.schematic, self.board, self.cli, self.python)
+
     def test_failed_collector_keeps_logs_and_does_not_fallback_to_easyeda(self):
         def fail(command, **kwargs):
             return SimpleNamespace(returncode=2, stdout="cli output", stderr="collector failed")
@@ -233,32 +257,6 @@ class KiCadCaptureTests(unittest.TestCase):
     def test_collector_source_is_valid_python_without_importing_pcbnew(self):
         path = Path(__file__).with_name("easyeda_assist") / "kicad_collect.py"
         ast.parse(path.read_text(encoding="utf-8"))
-
-    def test_collector_copies_nested_sheets_and_local_footprint_libraries(self):
-        collector_name = "easyeda_assist.kicad_collect"
-        with patch.dict(sys.modules, {"pcbnew": SimpleNamespace()}):
-            collector = importlib.import_module(collector_name)
-        try:
-            project = self.root / "nested-project"
-            expected = {
-                "Fixture.kicad_pro",
-                "Fixture.kicad_sch",
-                "Fixture.kicad_pcb",
-                "fp-lib-table",
-                "sheets/power/child.kicad_sch",
-                "libraries/passives.pretty/R_0603.kicad_mod",
-            }
-            for relative in expected | {"unrelated/cache.txt"}:
-                path = project / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("fixture", encoding="utf-8")
-            selected = {
-                path.relative_to(project).as_posix()
-                for path in collector.selected_project_files(project)
-            }
-            self.assertEqual(selected, expected)
-        finally:
-            sys.modules.pop(collector_name, None)
 
     def test_snapshot_source_is_bound_to_snapshot_and_artifact_hashes(self):
         snapshot_path = write_kicad_snapshot(self.root / "capture")

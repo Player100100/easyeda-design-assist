@@ -498,6 +498,7 @@ def resolve_route(registry: dict, work_type: str) -> dict:
               if agent["enabled"] and agent["role_id"] == route["role_id"]]
     agents.sort(key=lambda item: (-item["priority"], item["id"]))
     candidates = [{"id": agent["id"], "name": agent["name"], "kind": agent["kind"],
+                   "role_id": agent["role_id"],
                    "connection": {"transport": agent["connection"]["transport"],
                                   "adapter_id": agent["connection"]["adapter_id"]},
                    "model": deepcopy(agent.get("model")), "capabilities": list(agent["capabilities"]),

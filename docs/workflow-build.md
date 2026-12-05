@@ -16,6 +16,19 @@
 | 工程问题 | 任务的 `mode`：原有六类任务 | 选择手册、选型、拓扑、原理图、PCB 或局部检查指引 |
 | 分析尺度 | `workflow.analysis_scope`：`component` / `module` / `board` / `product` | 采用能闭合问题的最小范围，保留上一级接口上下文 |
 
+新建 `co_decision` 任务还记录 `workflow.task_mode` 和适用的 `workflow.human_checkpoints`。`checkpoint_records` 记录每个检查点的 `pending/passed/rejected/deferred`、用户决定和决定原话；选型/原理图/PCB 任务分别启用适用检查点，普通 `advice`/`collaborative` 和旧任务保持原字段行为。
+
+| 人工检查点 | 适用任务模式 | 检查内容 |
+|---|---|---|
+| `selection_review` 选型检查 | `selection`、`topology`、`schematic`、`pcb` | 工况、候选、额定值、封装/引脚、替代风险和验证动作 |
+| `schematic_review` 原理图检查 | `schematic`、`pcb` | 功能块、接口、网表、版式、净距、SVG/DRC 复核计划 |
+| `pcb_layout_review` PCB 布局检查 | `pcb` | 布局专家知识、板框/层叠/分区、特殊器件摆放、关键网络可布线性和逃线空间 |
+| `pcb_routing_review` PCB 布线检查 | `pcb` | 布线专家依照通过的 placement map 处理关键网络、层/回流、铺铜和范围外保持 |
+
+`datasheet` 和 `local-check` 不自动启用这四个检查点；局部任务如需其中一个阶段，应选择对应的工程任务模式。
+
+检查点状态与用户决定成对：`pending/pending`、`passed/accepted`、`rejected/rejected`、`deferred/deferred`。后一检查点在前一检查点未 `passed` 时只能是 `pending`；任务不能在适用检查点未全部通过时标为 `accepted`。`validate-task` 检查记录顺序和状态，不会代替 agent 在对话中等待，也不把检查点认可升级成 CAD 计划认可。
+
 任务默认 `advice`、`module`，项目默认 `advice`、`board`。`workflow` 是新增的可选字段，旧任务与旧项目无需补齐即可读取。`workflow` 命令只返回指引，不连接 CAD，也不创建档案：
 
 ```powershell
@@ -23,17 +36,24 @@ python -B src/design_assist.py workflow --scope component --missing ratings
 python -B src/design_assist.py workflow --scope component --signal budget_conflict
 python -B src/design_assist.py workflow --interaction collaborative --signal cross_board
 python -B src/design_assist.py workflow --interaction co_decision --scope component --missing ratings
+python -B src/design_assist.py workflow --interaction co_decision --mode pcb --scope board
 python -B src/design_assist.py new-task --mode topology --goal '比较接口方案' --scope component --signal shared_power
 python -B src/design_assist.py new-task --mode selection --interaction co_decision --scope component --missing use_case --missing ratings --goal '与用户逐项比较稳压器候选并记录选择'
 ```
 
-`co_decision` 是独立于绘图的协同决策交互模式，可与 `selection`、`topology`、`schematic` 等工程问题类型及任一分析尺度组合。`workflow` 输出 `decision_protocol`；`new-task` 在 brief 中自动加入该协议。每个任务决策点用同一 `decision_point` 标识候选，`candidate_role` 标为 `recommended` 或 `alternative`。一个决策点最多有一个推荐候选和一个被采纳候选；建议的 `decision` / `decision_record` 仅在用户明确选择后更新。
+`co_decision` 是独立于绘图的协同决策交互模式，可与六种工程问题类型及任一分析尺度组合。它先执行当前 `mode` 对应的 playbook 方法；到达适用人工检查点时，Agent 汇总阶段产物、依据、风险和验证结果，暂停等待用户通过、拒绝、暂缓或要求补充。`workflow` 输出 `decision_protocol` 和检查点；`new-task` 在 brief 中自动加入该协议。检查点通过不等于具体绘图方案认可或 CAD 写入授权。
 
 协议要求先确认目标、评价条件和关键未知，再按依赖逐项呈现推荐及候选、证据、适用条件、取舍和风险；每轮等待用户决定并记录后，才推进依赖该决定的步骤。用户可拒绝推荐、选择其他候选、暂缓或要求补充候选。CLI 负责生成配置和任务 brief，不运行对话状态机；实际轮次由承载任务的 agent 遵循 brief 执行。该模式不授予 CAD 写入权限，也不改变绘图方案仍需单独认可的规则。
 
 `shared_power`、`shared_timing`、`budget_conflict`、`unclear_module_boundary` 将范围至少提升为 `board`，`cross_board` 至少提升为 `product`。这些信号由 Agent 根据证据登记；代码只确定性地执行提升规则，不自动发现电气耦合。`--missing` 支持 `identity`、`geometry`、`connectivity`、`ratings`、`capability`、`use_case`，输出下一步查证提示，不会自动补齐事实。
 
 个人研发采用“目标与边界 → 方案与电路 → PCB 与投板 → 上电与联调 → 验证与改版”五步循环。它是交互指引，不新增审批门，也不替换旧项目六阶段状态；局部问题只走相关步骤。`advice`、`collaborative` 和 `co_decision` 交互模式及分析尺度均不授予 CAD 写入权限。
+
+## 协同决策的连接方案预览
+
+`co_decision` 在完成相关拓扑、器件及外围决策并形成具体连接方案时，随方案提供一张 PCB 实际位置 SVG。基于板框、封装和焊盘真实几何显示位置、旋转、板面、位号、焊盘编号和网络，用细实线连接焊盘中心表示飞线。已有位置来自 PCB 快照，新增/移动位置来自明确候选坐标并标注拟议状态。优先评审和突出关键网络、反馈及电源回流，通过候选布局优化和分区放大减少重叠，保留实际几何与端点。生成与复核见[PCB 位置与飞线要求](playbooks/pcb-layout.md#pcb-位置-svg-与焊盘飞线)，原理图任务按[位置预览步骤](playbooks/schematic.md#连接方案的-pcb-位置预览)取得封装和位置数据。
+
+预览由承载任务的 Agent 根据核实的连接生成；实际 CAD 执行仍消费已有绘图计划。用户的明确认可按其指向的方案版本、对象和操作范围留档，同一有效认可覆盖的操作连续执行。
 
 ## 操作目录与固定查询
 

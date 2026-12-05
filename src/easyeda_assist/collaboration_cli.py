@@ -14,6 +14,7 @@ from .collaboration import (
 )
 from .context_pack import build_context_pack, save_context_pack, validate_context_pack
 from .contracts import validate_task
+from .model_invocation import api_route_preview, invoke_registered_api_once
 from .storage import digest, read_json
 
 
@@ -149,6 +150,25 @@ def _parser() -> argparse.ArgumentParser:
 
     check = commands.add_parser("validate", help="校验任一协作记录的 schema 和哈希")
     check.add_argument("record", type=Path)
+
+    route_preview = commands.add_parser("api-route-preview", help="查看当前任务可手动选择的已注册 API Agent，不调用模型")
+    route_preview.add_argument("project", type=Path)
+    route_preview.add_argument("checkout", type=Path)
+    route_preview.add_argument("task", type=Path)
+    route_preview.add_argument("context_pack", type=Path)
+
+    invoke_api = commands.add_parser("invoke-api", help="一次性调用一个显式选择的 API Agent；发送 ContextPack 前需确认")
+    invoke_api.add_argument("project", type=Path)
+    invoke_api.add_argument("checkout", type=Path)
+    invoke_api.add_argument("task", type=Path)
+    invoke_api.add_argument("context_pack", type=Path)
+    invoke_api.add_argument("--agent-id", required=True)
+    invoke_api.add_argument("--primary-agent-id", required=True)
+    invoke_api.add_argument("--lease-id", required=True)
+    invoke_api.add_argument("--allow-remote-content", action="store_true", required=True,
+                            help="明确确认所选 ContextPack 将发送到 registry 配置的 API endpoint")
+    invoke_api.add_argument("--max-context-bytes", type=int, default=512 * 1024)
+    invoke_api.add_argument("--benchmark-case-id")
     return parser
 
 
@@ -162,6 +182,14 @@ def main(argv=None) -> int:
                     "subagents_enabled": False, "cad_write": False})
         elif args.command == "inspect-project-agents":
             _print(inspect_project_agent_binding(args.project, args.checkout))
+        elif args.command == "api-route-preview":
+            _print(api_route_preview(args.project, args.checkout, args.task, args.context_pack))
+        elif args.command == "invoke-api":
+            _print(invoke_registered_api_once(
+                args.project, args.checkout, args.task, args.context_pack,
+                agent_id=args.agent_id, primary_agent_id=args.primary_agent_id,
+                lease_id=args.lease_id, benchmark_case_id=args.benchmark_case_id,
+                max_context_bytes=args.max_context_bytes, allow_remote_content=args.allow_remote_content))
         elif args.command == "primary-lease" and args.lease_command == "claim":
             lease_record = claim_primary_lease(
                 args.project, args.checkout, args.agent_id, ttl_seconds=args.ttl_seconds,

@@ -1,5 +1,15 @@
 # 工作流程
 
+KiCad 原生计划可用 `bind-kicad-plan-origin <plan.json> --decision-project <project.json>` 创建绑定共享决策层的新 revision，按需提供 `--task/--recommendation-id/--decision-id`；来源检查复用 EasyEDA 现有 traceability，旧审批和 claim 不转移。candidate 与 apply 必须继承此来源，live PCB 每步前复核。`kicad-apply-trace <apply-plan.json>` 只读报告历史执行、当前决策/目标漂移和后续复核动作，不修改任务采纳决定或项目验收状态。
+
+KiCad 单主文件应用后，用 `kicad-apply-feedback <apply-plan.json> --snapshot <目标执行后重新采集的snapshot.json>` 生成同一共享任务/建议的验证动作和显式依赖复核对象。不附快照时也能报告执行、来源和现场待办。新 plan 冻结共享 project/task 原文；反馈不会改变用户决定或项目验收，ERC/DRC/parity 和未知状态继续复核。trace 返回 `feedback_paths`，细节和 MIT 样板证据见[反馈验收](kicad-feedback-acceptance-20261201.md)。
+
+实时 PCB IPC 计划使用 `kicad-pcb-trace <plan> [--snapshot <执行后live snapshot>]` 和 `kicad-pcb-feedback <plan> --snapshot ... [--drc-difference ...]`。trace 记录 editor 内存源、执行结果和当前源是否匹配；KiCad 10 的保存/dirty 状态为 unknown，执行器不保存文档。DRC difference 只有在同一计划目标、同一磁盘 schematic/project/library baseline 且原始 DRC 报告哈希可重算时才会进入反馈；这不等于保存或工程验收。
+
+KiCad 候选通过固定检查后，可用 `export-kicad-candidate-project <candidate-manifest> --destination <新目录> --license-file <许可原件>` 另存工程，随后 `review-kicad-release <新目录/manifest.json>` 按相对路径复核。打开包内 `project/` 的工程继续设计，`evidence/` 保留检查与历史来源；每轮变化须重新采集/检查。现有用户工程、live 保存、外部全局库和制造审核仍按覆盖矩阵的边界处理。
+
+若需要把候选落到一个已保存的 KiCad 工程，先用 `new-kicad-apply-plan <candidate-manifest> --project <target.kicad_pro>` 生成应用计划，再 `review-kicad-apply-plan` 检查候选与目标的完整 inventory。应用计划可加 `--decision-project <project.json> --task <task.json> --recommendation-id ... --decision-id ...`，把同一决策层来源绑定到 KiCad 执行层；这不会替用户作出决定。展示计划并取得真实认可后，使用 `approve-kicad-apply-plan`，最后在确认 KiCad 已关闭且目标仍匹配时运行 `execute-kicad-apply-plan`。入口只替换一个主 `.kicad_pcb` 或 `.kicad_sch`，留存备份和写后清单；失败保留锁和现场，不自动修复。
+
 原理图完成并同步 PCB 后，按[PCB 自动化契约](pcb-automation.md)选择 `full`、`partial`、`advice` 或 `layout-critical`；先保存原理图网表和完整 PCB 基线，再做范围、引脚映射、层叠和规则检查，之后输出具体布局或关键线计划。认可后可按批次调用固定 PCB 适配器；每批写后重新采集完整源和详细 DRC，当前实机写入尚需显式实验开关。
 
 ## 默认轻量循环与交互模式
@@ -34,7 +44,7 @@ PCB 工作按[PCB 设计方法](pcb-design-method.md)与[PCB playbook](playbooks
 
 1. **采集上下文**：读取当前工程、焦点文档、所选图元 ID 及固定字段列表内的图元属性。原理图支持元件和导线，PCB 支持元件、直线、过孔和铺铜；详情接口为 beta，每次至多读取 100 个对象。查看 `selection_details_status`、`read_errors` 与 `missing_fields`，不能把缺失字段当作不存在的设计属性。用户也可明确指定位号、网络或坐标。确认目标文档类型；多窗口时确认活动窗口。
 2. **定义目标与工况**：记录要完成的设计任务，补齐关键输入，例如电压范围、负载持续/峰值电流、接口对端、信号速率、板层叠层和制造条件。未知值保持未知。
-3. **划定分析范围**：EasyEDA 用 `schematic --save` 读取一次网表，`inspect` 按位号或网络查引脚及邻居；KiCad 可用 `kicad-capture` 归档明确指定的磁盘工程，再用 `kicad-inspect` 查询该快照。沿电源、驱动、反馈、保护和负载定点扩展。检查范围/截断，不按同名网合并不同板或快照。KiCad 磁盘态不代表编辑器未保存状态。见 `docs/connectivity.md`。
+3. **划定分析范围**：EasyEDA 用 `schematic --save`；KiCad 磁盘工程用 `kicad-capture`，打开的 PCB 编辑器用 `kicad-live-capture`，再用 `kicad-inspect` 查询网表。沿电源、驱动、反馈、保护和负载定点扩展。检查范围/截断，不按同名网合并不同板或快照。KiCad 10 未保存状态指示为 unknown；live DRC 从当前板源生成、而原理图/ERC 来自磁盘的事实要分别注明。见 `docs/connectivity.md`、`docs/kicad-equivalence.md`。
 4. **获取依据**：保留原手册访问能力，按具体问题用 `datasheet-search` 定位、`datasheet-page` 读完整页，必要时渲染原图核对表格/图注。记录型号、修订、页码和查询时间；标出二手资料及未知。见 `docs/datasheets.md`。
 5. **分析并列建议**：分开写 CAD 事实、手册要求、计算、假设和建议。每条建议附适用条件、风险/取舍、置信度及可执行验证步骤。比较多个方案时使用同一组工况。
 6. **向用户确认未决点**：数据不足且会改变结论时先询问；可继续的部分标明假设，不将假设写成事实。

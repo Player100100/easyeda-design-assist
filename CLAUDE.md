@@ -19,7 +19,15 @@
 
 ## 当前能力
 
-- KiCad 10.0.8 当前提供显式磁盘工程只读命令 `kicad-capture` 与 `kicad-inspect`；采集副本并归档原始网表/ERC/DRC、输入哈希和 PCB 摘要。查询可用 `--save` 归档到外部 data 目录，任务可用 `new-task --kicad-snapshot` 绑定候选来源，`validate-task` 重核 snapshot/artifact 哈希。输出标记 `capture_state=disk_files`，不读取当前编辑器未保存内容；实时 IPC 尚未接通，不得描述成当前打开的 PCB 快照。
+- 保存板可经 `kicad-board-context`/`new-kicad-board-plan`/`review-kicad-board-plan`/`prepare-kicad-board-candidate` 生成板框/铜区隔离候选；只在无 Edge.Cuts 时新增简单直边闭合板框，zone 新增/轮廓替换/删除绑定精确源，锁定/keepout 拒绝。staging 重填仅合并填充记录，保留其他源记录，验证实际对象/规则和前后 DRC；MIT EasyPicoPCB 三条链均无新增 finding。原工程覆盖、live 保存和物理规则/叠层仍未覆盖。
+- `new/review/prepare-kicad-layout-*` 支持无铜板的已有器件整板布局候选：固定/锁定对象保持，未锁定 F.Cu 器件按包围盒/文字净距及同网 HPWL 搜索，保存后完整身份/固定几何回读并比较 DRC。EasyPicoPCB 已有候选，但新增丝印警告，需 DRC 与视觉复核；复杂布局约束、已布线板和源工程回写仍未覆盖。
+- KiCad 候选可经 `export-kicad-candidate-project` 另存为新工程包，携带原始检查证据、明确指定的许可和相对 SHA256 清单；`review-kicad-release` 支持搬动后复核。仍不覆盖原用户工程或保存 live editor。`remove_footprint` 已实现精确身份/库 ID/pad-net 绑定及写后缺席核验，mock IPC 通过、真实 batch 未验收。封装移动/旋转/删除在有 zones 时须声明最后一次全板 refill。2026-12-01 增量验收见 `docs/kicad-acceptance-20261201.md`。
+- KiCad 候选应用到已保存工程使用固定 `new/review/approve/execute-kicad-apply-plan` 入口，可绑定共享 project/task/recommendation/decision 来源。完整工程/库 inventory、单主文档变化、目标 KiCad 进程/锁门禁和备份/写后核验均需通过；失败现场不得自动回滚，真实工程写入仍须有具体应用计划认可。
+- 其它 KiCad native plans 可用 `bind-kicad-plan-origin` 绑定共享决策层；review 重核 task/decision，批次必须共享同一来源，live PCB 每步复核。`kicad-apply-trace` 只读串接来源、执行记录和目标当前状态，不修改共享项目结果。
+- `kicad-apply-feedback <apply-plan> [--snapshot <after-capture>]` 将 KiCad 应用回传共享任务/建议验证和显式依赖复核；归档来源原文、保留推荐 validation 与 CLI 前后 findings，不修改用户决定/项目状态。必须 hash 绑定当前目标的执行后 `kicad-capture`；未知执行、目标漂移和新增 findings 保持需复核。详见 `docs/kicad-feedback-acceptance-20261201.md`。
+- KiCad 单页原理图已有网络支路候选使用 `add_branch_wire`，绑定旧导线完整 UUID/SHA256、相邻旧引脚/网络和磁盘 snapshot；完整旧网表/几何回读与 ERC 差分通过后仍需 SVG/工程复核，详见 `docs/kicad-branch-acceptance-20261201.md`。
+- 原理图变更后补 PCB 缺失封装时，网名 alias 只能基于完整旧 pad group 和 symbol/footprint/pad UUID 证据；新增 zone 必须重填，任何新增 clearance/unconnected/parity 均保持候选复核状态。
+- KiCad 10.0.8 有独立磁盘 CLI、可选官方 PCB IPC、单页原理图候选（含从 `.kicad_sym` 新增库符号）、单器件/多器件缺失 footprint 手动与网锚点自动放置、已有器件无铜板布局，以及 FreeRouting 全板/指定网络路由候选。各候选只写隔离副本，经 CLI 网表/DRC 差分，可另存新工程包；project snapshot 能以新 revision 绑定并在 project-review 时重核 hash；PCB live IPC 写入必须走 plan/review/approve/execute。KiCad 10 不报告 PCB dirty 状态，`contains_unsaved_edits=null` 为 unknown。live schematic IPC、源工程回写和完整复杂布局约束仍未等价；新增 footprint autoplace 与已有器件 layout 是不同入口，见 `docs/kicad-equivalence.md`。
 
 - PCB 4.1.100 已在用户明确限定的 `Agent_test` 工具样本验证局部读取、映射、移动旋转、顶底线、通孔、板框、铜区重建、单网络布线和制造导出。铜区自定义边框/优先级不兑现，已布线板的原生整板布局会断开既有铜，预检拒绝对应范围；具体参数见 `docs/pcb-live-verification.md`。不据此开放正式Source、不宣称高功率/高速或通用整板已验收。
 

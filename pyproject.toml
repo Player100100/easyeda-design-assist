@@ -5,13 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "easyeda-design-assist"
 version = "0.1.0"
-description = "Evidence-based design assistance with EasyEDA and read-only KiCad disk snapshots"
+description = "Evidence-based design assistance with EasyEDA and KiCad disk, IPC, and candidate workflows"
 requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
 pdf = ["pypdf>=5,<7"]
 pdf-render = ["pypdf>=5,<7", "PyMuPDF>=1.24,<2"]
+kicad-ipc = ["kicad-python>=0.9,<0.10"]
 
 [project.scripts]
 easyeda-assist = "easyeda_assist.cli:main"

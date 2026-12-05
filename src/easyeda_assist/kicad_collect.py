@@ -28,19 +28,17 @@ def sha256(path: Path) -> str:
 
 
 def selected_project_files(source_dir: Path) -> list[Path]:
-    files = set()
+    files = []
     for entry in source_dir.rglob("*"):
-        if not entry.is_file():
+        if entry.is_symlink() or not entry.is_file():
             continue
         relative = entry.relative_to(source_dir)
-        suffix = entry.suffix.lower()
-        if (suffix in PROJECT_SUFFIXES and
-                (suffix != ".kicad_pro" or relative.parent == Path("."))):
-            files.add(entry)
+        if entry.suffix.lower() in PROJECT_SUFFIXES:
+            files.append(entry)
         elif relative.parent == Path(".") and entry.name in PROJECT_TABLES:
-            files.add(entry)
+            files.append(entry)
         elif any(part.lower().endswith(".pretty") for part in relative.parts[:-1]):
-            files.add(entry)
+            files.append(entry)
     return sorted(files, key=lambda path: path.relative_to(source_dir).as_posix().casefold())
 
 
@@ -198,6 +196,7 @@ def main() -> None:
         "kicad_version": drc.get("kicad_version"),
         "pcbnew_version": pcbnew.GetBuildVersion(),
         "inputs": {
+            "project_directory": str(project_path.parent),
             "project": {"file": project_path.name, "sha256": before["project"]},
             "schematic": {"file": schematic_path.name, "sha256": before["schematic"]},
             "board": {"file": board_path.name, "sha256": before["board"]},

@@ -1,5 +1,9 @@
 # EasyEDA Design Assist
 
+维护入口：[项目进度与修改方向](进度与修改方向.md)，汇总当前能力、最近验证、后续待办及验收条件。
+
+KiCad 原理图新增[可读性检查与版式候选策略](docs/kicad-schematic-readability.md)：`review-kicad-schematic-readability` 可独立筛查；`new-kicad-schematic-plan --readability-policy ... --layout-only` 绑定功能区、图纸和文字净距，生成候选时继续核完整网表/ERC。[验证记录](docs/kicad-schematic-readability-acceptance-20261203.md)。
+
 原理图完成并同步 PCB 后，项目提供整板绘制、部分绘制、特定线路建议、器件布局及关键网络绘制四种计划。详见[PCB 自动化契约](docs/pcb-automation.md)。
 
 2026-11-22 在 `Agent_test` 实测17器件/40焊盘读取与映射、局部移动/旋转、顶底走线、通孔、板框、铜区重建、单网络自动布线及制造导出；铜区自定义参数和已布线板原生整板布局保留限制。该工程仅是工具样本，记录见[PCB 实机验证](docs/pcb-live-verification.md)。
@@ -25,6 +29,8 @@ PCB 采用“约束先行、路径驱动、分层复查”：工况/封装与制
 交互工作流提供 `advice` 辅助绘制、`collaborative` 协同绘制和 `co_decision` 协同决策三种模式。`co_decision` 为新任务 brief 注入按依赖逐项比较推荐与候选、等待并记录用户选择的协议；模式不会自行驱动对话或授予 CAD 写入权限。用法与边界见[首期构建说明](docs/workflow-build.md)。新版 [Source 属性适配器](docs/source-properties.md)已实现但保持关闭，不能把离线预览或测试通过当作实机写入验收。
 
 已进一步接入[网表/详细 DRC 差分与独立执行反馈](docs/audit-and-feedback.md)：`query --kind audit` 采集证据，`compare-design-audits` 离线比较并归档，`drawing-feedback` 生成后续核验和受影响对象。源稳定不证明派生结果已刷新，观察一致也不自动关闭写后或工程验收。
+
+KiCad 单主文件应用通过 `kicad-apply-feedback '<apply-plan.json>' --snapshot '<目标执行后capture/snapshot.json>'` 回传共享建议验证动作和显式依赖复核对象；实时 PCB IPC 使用 `kicad-pcb-trace`/`kicad-pcb-feedback`，明确内存状态和保存状态未知。新计划归档原 project/task，反馈保留原推荐 validation、写后 ERC/DRC/parity 与来源漂移，不修改用户决定或项目验收。`kicad-apply-trace`/`kicad-pcb-trace` 返回反馈位置。2026-12-02 完整回归为 **535 tests / OK**；首组真实 KiCad 10.0.8 隔离 editor batch 的 DRC 差分和反馈见[Live batch 验收](docs/kicad-live-batch-acceptance-20261202.md)。
 
 [Source 单属性验证](docs/source-validation.md)提供离线准备/核对与独立单次实验入口。随后已完成[层级残留修复与经典属性接口实验](docs/source-experiment.md)：默认实验后端通过 `sch_PrimitiveAttribute.modify` 直接修改已有属性，U2 Name、C3 Value 的往返实测均保留层级；原 `zIndex` 残留已修复，最终完整源、网表与详细 DRC 均恢复最初基线。新增 `check-source-roundtrip` 区分已声明的实验响应与普通 DRC 门禁，正式 Source 调度继续关闭。
 
@@ -57,7 +63,8 @@ python -B src/design_assist.py drawing-pins --primitive-id '<画布器件图元I
 python -B src/design_assist.py inspect '<连接快照.json>' --designator U1 --depth 1
 python -B src/design_assist.py new-task --mode schematic --goal '核对当前稳压器外围并指出缺失约束'
 python -B src/design_assist.py new-task --mode selection --interaction co_decision --goal '与我逐项比较并确定稳压器选型'
-python -B src/design_assist.py new-task --mode pcb --live --goal '分析所选网络的回流与铺铜条件'
+python -B src/design_assist.py new-task --mode pcb --live --goal '分析 PCB 布局约束'
+python -B src/design_assist.py new-task --mode pcb --pcb-phase routing --live --goal '复核布局后的关键网络布线'
 python -B src/design_assist.py validate-task '<任务档案路径>'
 python -B src/design_assist.py new-drawing-plan '<项目档案路径>' --request '为接口增加保护电路并列出连接方案'
 python -B src/design_assist.py review-drawing-plan '<项目档案路径>' '<绘图计划路径>'
@@ -79,6 +86,8 @@ python -B src/design_assist.py project-revise '<旧版本.json>' '<编辑版本.
 ```
 
 修订命令会保留两个输入文件的原始字节、生成修订档案和影响报告，并为归档内容生成 SHA256 清单；影响分析只沿档案中显式登记的关系传播。档案中的 `pending_reviews` 可用 `review_records` 按当前设计快照摘要关闭，项目审查报告同时列出阶段记录缺项、任务阻塞和待复核项。相对的 `task_path` 按项目 JSON 所在目录解析，关联任务须提供 `task_id` 与 `task_sha256`；任务文件变化后应更新引用并重新复核。详见项目设计文档。
+
+可用 `bind-kicad-project-source '<project.json>' '<snapshot.json>'` 将 KiCad 磁盘或 live snapshot 绑定为新的项目修订，原 project 文件字节和上一版本会保留。修订新增 `sources/<id>` 待复核项；`project-review '<revision/project.json>'` 重核 snapshot 与 raw artifact SHA256，并报告来源仍匹配或需要复核。该绑定记录不代表项目阶段通过、CAD 被保存或设计已获认可。
 
 Windows 可直接双击项目根目录的 `start-api.cmd`。脚本检查 Python、复用已有 bridge；需要启动时读取已安装的 `easyeda-api-skill`，检查 Node.js 18+ 和 `ws` 依赖，并在后台启动 bridge。关闭启动窗口后 bridge 继续运行。默认等待客户端 60 秒；未连接时按提示在 EDA 的 **API Gateway → 重新连接** 操作。脚本不能代替客户端安装/启用扩展。
 
@@ -103,9 +112,77 @@ python -B src/design_assist.py kicad-inspect '<snapshot.json>' --designator U1 -
 python -B src/design_assist.py kicad-inspect '<snapshot.json>' --net '+5V'
 python -B src/design_assist.py kicad-inspect '<snapshot.json>' --designator U1 --save
 python -B src/design_assist.py new-task --mode pcb --goal '审阅KiCad板的电气和布局问题' --kicad-snapshot '<snapshot.json>'
+python -B src/design_assist.py handoff '<task.json>' --include-kicad-sources
+python -B src/design_assist.py execution-backends
 ```
 
-工程、原理图和 PCB 必须同目录且同名。采集器把工程支持文件（含子目录层级原理图）与本地 `.pretty` 库复制到临时目录，报告保存在项目旁的 `easyeda-设计助手-data/kicad-captures/`；记录输入文件哈希及原始网表/ERC/DRC。成功返回前会核对必需报告文件及哈希。`kicad-inspect` 只读快照中的网表，精确按位号或网络查连接，并验证网表哈希。`new-task --kicad-snapshot` 可将快照登记为待复核任务来源，`validate-task` 会重新核对 snapshot 和 artifact 哈希。此路径只代表磁盘文件，编辑器内未保存改动不会包含；实时 KiCad IPC 尚未接通。详见 [KiCad 接入准备](docs/kicad-support-design.md)。
+工程、原理图和 PCB 必须同目录且同名。采集器把工程、子目录原理图与本地 `.pretty` 库复制到临时目录，报告保存在项目旁的 `easyeda-设计助手-data/kicad-captures/`；新快照还记录工程目录及完整支持文件 inventory。`kicad-inspect` 只读快照中的网表，精确按位号或网络查连接，并验证网表哈希。`new-task --kicad-snapshot` 可将快照登记为待复核任务来源，`validate-task` 会重新核对 snapshot、artifact 和新快照绑定的工程 inventory。`handoff --include-kicad-sources` 把绑定 snapshot、原始 netlist/ERC/DRC 和 hash manifest 放进相对 `sources/` 目录；新磁盘快照与 live 来源还携带登记的工程/本地库文件，外部全局库不自动复制。旧磁盘快照没有工程目录时仅复制报告。磁盘路径与实时 PCB IPC 分开报告，编辑器未保存状态保持 unknown，详见 [KiCad 接入准备](docs/kicad-support-design.md)。
+
+实时 PCB IPC 需要可选依赖，并且要绑定当前编辑器中的具体 PCB 工程。KiCad 10.0.8 Windows 可先读取 `%TEMP%\kicad\api.sock` 对应实例；多窗口时传入该 PCB 编辑器的 socket：
+
+```powershell
+$ipcVenv = Join-Path (Resolve-Path '..\easyeda-设计助手-data\runtime') 'kicad-ipc-venv'
+python -m venv $ipcVenv
+$ipcPython = Join-Path $ipcVenv 'Scripts\python.exe'
+& $ipcPython -m pip install 'kicad-python>=0.9,<0.10'
+& $ipcPython -B src/design_assist.py kicad-live-capture `
+  --socket 'ipc://C:\Users\<用户>\AppData\Local\Temp\kicad\api.sock' `
+  --project 'D:\Board\Board.kicad_pro' --board 'D:\Board\Board.kicad_pcb'
+& $ipcPython -B src/design_assist.py new-task --mode pcb --goal '分析当前打开板的 DRC 和供电路径' `
+  --kicad-snapshot '<live snapshot.json>'
+& $ipcPython -B src/design_assist.py kicad-live-drc '<live snapshot.json>' `
+  --socket '<目标 socket>' --kicad-cli 'D:\Kicad10.0.8\bin\kicad-cli.exe'
+python -B src/design_assist.py kicad-export --kind pcb-gerbers `
+  --project 'D:\Board\Board.kicad_pro' --board 'D:\Board\Board.kicad_pcb' `
+  --kicad-cli 'D:\Kicad10.0.8\bin\kicad-cli.exe'
+python -B src/design_assist.py kicad-capabilities
+```
+
+KiCad IPC 的实时快照包括活动 PCB 编辑器的内存画布源和选择集；KiCad 10 不报告文档是否 dirty，因此 `contains_unsaved_edits` 为 unknown。`kicad-live-drc` 把该内存板源写入独立临时工程副本运行 CLI；ERC/原理图一致性使用磁盘原理图。KiCad 输出与受限编辑计划不自动保存当前编辑器或代表工程验收。`kicad-export` 支持 `schematic-pdf/svg/bom/netlist` 和 `pcb-stats/gerbers/drill/position/ipc2581/ipcd356`，均绑定输入与输出 SHA256。
+
+KiCad 原理图可用 `kicad-schematic-context '<Board.kicad_sch>'` 读取位号/UUID/位置/属性；`new-kicad-schematic-plan --project ... --schematic ... --request ... --symbol-library Device 'D:\Kicad10.0.8\share\kicad\symbols\Device.kicad_sym'` 创建候选计划并绑定外部 symbol 库文件 SHA256，`review-kicad-schematic-plan` 检查绑定和固定操作，`prepare-kicad-schematic-candidate` 在源工程隔离副本中改写并重导 SVG、XML 网表和 ERC，比较器件/属性、逐引脚网络映射与 ERC 新增项。首期支持单页及单单元 library symbol 放置/克隆、有限属性编辑、移动/旋转、正交线、局部/全局标号、节点、文字和矩形；需要通过明确 `expected_pin_net_changes` 声明改网。当前流程不写回源工程/编辑器，不包含未保存状态，不同步 PCB；子页和多单元/镜像符号会拒绝。候选审核输出不取代人工看图与电气复核。
+
+若原理图已有 footprint 属性、PCB 尚缺器件封装，可用 `new-kicad-footprint-plan '<disk snapshot.json>' --project ... --schematic ... --board ... --library-path 'D:\Kicad10.0.8\share\kicad\footprints\LED_THT.pretty' --library-nickname LED_THT --footprint LED_D3.0mm --reference D4 --x-mm 40 --y-mm 30` 创建单器件计划；`review-kicad-footprint-plan` 核对工程/网表/库 hash，`prepare-kicad-footprint-candidate` 使用 KiCad 10 `pcbnew` 在隔离副本放置封装，校验原理图 UUID、位号、值、坐标和完整 pad→net，再运行 DRC 差分。同一工程/快照上有多个单器件计划时，可用 `new-kicad-footprint-batch-plan '<plan-1.json>' '<plan-2.json>' ...`、`review-kicad-footprint-batch-plan`、`prepare-kicad-footprint-batch-candidate` 合为一批，一次回读并运行 DRC 差分；手动路径要求每个封装明确给出位置。若要为整批新增器件自动建议位置，可用 `new-kicad-footprint-autoplace-plan '<batch-plan.json>'`、`review-kicad-footprint-autoplace-plan`、`prepare-kicad-footprint-autoplace-candidate`；其网格搜索避开现有封装包围盒并贴近同网焊盘/轨迹端点。自动候选仅限新增缺失封装，不移动已有器件；仍须看 DRC 差分并人工复核板边、禁布、机械、热和装配条件。所有 `prepare-kicad-*-candidate` 命令终端只显示摘要；完整 DRC/ERC/netlist 与差分保存在 `manifest.json` 及其哈希绑定的 artifacts 中。
+
+当 KiCad 磁盘快照有未连接项时，`new-kicad-route-plan '<disk snapshot.json>' --project ... --schematic ... --board ... --router '<freerouting-cli.exe>'` 可建立全板剩余连接计划；重复使用 `--net '<精确网络名>'` 则只路由指定未连接网络。`review-kicad-route-plan` 核对输入和 router 摘要，`prepare-kicad-route-candidate` 运行 KiCad Specctra DSN → 外部 FreeRouting → SES → `pcbnew` staging 导入并合并选定网络 → 重填全板铜区 → DRC 差分。部分网络模式逐网检查未选网络走线几何保持不变；已选网络可能调整既有走线。新增 DRC 警告/错误全部留档，候选不写原工程。FreeRouting 是 GPL-3.0 外部工具，本项目不捆绑。
+
+候选可以用固定入口另存为新工程包，并在搬动目录后复核：
+
+```powershell
+python -B src/design_assist.py export-kicad-candidate-project '<candidate/manifest.json>' --destination 'D:\KiCad\ReviewedCandidate' --license-file '<upstream/LICENSE>'
+python -B src/design_assist.py review-kicad-release 'D:\KiCad\ReviewedCandidate\manifest.json'
+```
+
+目标目录必须尚不存在。包内 `project/` 是可打开的工程，`evidence/` 保留候选原始清单与全部检查证据，`licenses/` 携带显式传入的许可；manifest 用相对路径绑定 SHA256。支持原理图、单/批封装与自动放置、全板/指定网络布线候选。另存不修改原工程或编辑器；保留原有 DRC/ERC 状态，仍需看图和工程复核。全局库、绝对库路径和 3D 等外部资源可能还需补齐。
+
+已认可的候选若要应用到新的隔离工程副本，可用 `new-kicad-apply-plan`、`review-kicad-apply-plan`、`approve-kicad-apply-plan` 与 `execute-kicad-apply-plan`。真实用户工程只能在展示 exact-hash 应用计划并取得明确认可后执行；应用后用 `kicad-apply-feedback '<apply-plan.json>' --snapshot '<after-capture/snapshot.json>'` 回传原建议验证项和显式依赖复核。未知执行不得自动重试；反馈不代表 CAD 或工程验收通过。详见[共享决策与反馈验收](docs/kicad-feedback-acceptance-20261201.md)。
+
+任务证据交接使用 `handoff '<task.json>' --include-kicad-sources`，接收方运行 `import-handoff '<搬动后的包/manifest.json>'` 生成本机任务，再用 `validate-task` 检查。导入重核所有文件摘要、按相对清单绑定本机来源，保留原 task/snapshot；同一共享任务来源的 KiCad `drawing-feedback` 也会自动随包携带，导入后只作为历史复核证据。live 来源会携带已绑定的磁盘依赖，导入后标记为历史证据，不能直接用于 editor 写入或 live DRC 基线。老 live 包缺少依赖时明确要求重新导出；外部手册等仍需另行提供。
+
+已有器件的整板布局候选使用 `new-kicad-layout-plan`、`review-kicad-layout-plan`、`prepare-kicad-layout-candidate`。计划必须明确至少一个固定器件；有任何 track/via/zone 的板直接拒绝。可选 `--route-intents <route-intents.json>` 声明关键网络端点、优先级、目标铜层，以及线束在两端的焊盘顺序。端点绑定位号、焊盘号和 KIID，网络名必须精确匹配快照；计划哈希包含完整 route intent。启用该项后，布局候选将同网 HPWL、两个正交路径估计、封装包围盒阻挡、同层路径交叉/重叠和线束顺序反转纳入评分，并在输出中标明详细布线仍待复核。该估计不建模扇出、差分规则、真实线宽/间距、回流或过孔路径。候选在隔离副本内处理，只移动未锁定 F.Cu 器件并逐封装/焊盘身份回读，不写回源工程。
+
+线束意图示例中的 `pad_kiid` 应替换为本板实际焊盘 UUID。为简单网络省略线束字段：
+
+```json
+[
+  {
+    "net": "N_DATA_P",
+    "source": {"reference": "J1", "pad": "1", "pad_kiid": "<J1-pad-1-kiid>"},
+    "target": {"reference": "U1", "pad": "3", "pad_kiid": "<U1-pad-3-kiid>"},
+    "priority": 100,
+    "layer": "F.Cu",
+    "bundle": "DATA",
+    "source_order": 0,
+    "target_order": 0
+  }
+]
+```
+
+创建计划时传入 `--route-intents '<route-intents.json>'`。线束成员必须使用一致的源/目标位号，并在两端分别使用唯一顺序号。候选评分只是布局筛选信号，最终路径仍由 FreeRouting/人工布线和 DRC 核实。
+
+保存板的板框/铜区上下文可用 `kicad-board-context '<Board.kicad_pcb>'` 读取，输出 zone UUID、完整源 hash、网络/层、轮廓与锁定状态。`new-kicad-board-plan '<disk-snapshot.json>' --project ... --schematic ... --board ... --request ...` 创建固定计划，支持 `add_board_outline`、`add_copper_zone`、`replace_zone_outline`、`remove_copper_zone` 和 `refill_zones(scope=all-zones)`；之后用 `review-kicad-board-plan` 与 `prepare-kicad-board-candidate --kicad-cli ... --kicad-python ...` 在隔离副本执行。新增板框要求原板/封装都没有 Edge.Cuts，只开放简单直边闭合轮廓；锁定/keepout zone 拒绝修改。有剩余铜区时最后必须声明全板重填。staging 填充后仅合回填充多边形，其他源记录保持；KiCad 独立回读封装/焊盘/走线、板框和 zone 规则，再比较完整 DRC。可另存为新工程包；不覆盖源工程，不改变 editor。真实样板与失败诊断见[板框/铜区验收](docs/kicad-board-edit-acceptance-20261201.md)。
+
+当前受限 PCB 编辑入口为 `new-kicad-pcb-plan`、`review-kicad-pcb-plan`、`approve-kicad-pcb-plan` 与 `execute-kicad-pcb-plan`。它要求实时 IPC 快照、具体操作计划和真实认可，每步按 KIID/网络/几何回读。2026-12-02 在隔离 MIT EasyPicoPCB 上真实 editor 验收了 `add_track`、`add_via` 和 `refill_zones`；回读成功，但测试 via 造成 1 条 `via_dangling` warning，反馈保持需复核。`remove_footprint` 按 KIID/位号/library ID/完整位置/全部 pad-net 清单绑定删除，已通过 mock IPC 测试，尚未真实 editor batch 验收。删除可能断开网络，必须另跑 `kicad-live-drc`；有 zone 时，封装/track/via/zone 几何变化要求最后补 `refill_zones(scope=all-zones)`。文档不自动保存或回滚，KiCad 10 save state 保持 unknown。详见[真实 batch 验收](docs/kicad-live-batch-acceptance-20261202.md)和[覆盖矩阵](docs/kicad-equivalence.md)。
 
 `drawing-components` 提供当前页画布器件 ID。`drawing-pins --primitive-id '<画布ID>'` 固定只读查询该器件的引脚 ID、编号、名称、原始坐标、方向、长度和未连接标记，并归档目标身份与完整源。最多返回 500 个引脚，报告总数和截断；读不到器件/引脚、字段不兼容或读取期间编辑时失败。引脚坐标不表示网络连接，网表键不可直接代作画布 ID。2026-11-13 已在测试页验证 U1/R1/R2 共 20 个引脚；详见[实机验证记录](docs/live-api-verification.md)。
 
@@ -194,7 +271,23 @@ PDF 导入需可选依赖 `python -m pip install 'pypdf>=5,<7'`；纯文本导�
 
 ## 当前进展
 
-- 2026-11-30 首期 KiCad 10.0.8 磁盘态只读接入已在主项目实现：`kicad-capture` 临时副本导出 XML 网表、ERC、含 schematic parity 的 DRC 和 `pcbnew` 摘要；`kicad-inspect` 按位号/网络查询同一份哈希校验网表，`--save` 归档到项目外部数据目录。`new-task --kicad-snapshot` 将哈希绑定的快照登记为候选来源，`validate-task` 会重查原件。随包 `multichannel_mixer` 实跑成功，源工程主文件哈希保持不变，未产生源目录 `.kicad_prl`；实时 IPC和未保存编辑状态仍未实现。新增 17 项 KiCad 测试，完整回归共 338 项通过。详见 [KiCad 接入准备](docs/kicad-support-design.md)。
+当前状态快照见 [KiCad 后端进度](docs/kicad-progress.md)，修订后的目标边界见 [KiCad 后端目标](docs/kicad-target.md)。截至 2026-12-02，首期 KiCad 10.0.8 provider 与第一组隔离 PCB editor batch 已完成验收；新增 via DRC finding 已保留为待复核，其他写操作类别、复杂编辑和完整工程等价仍未覆盖。
+
+- 2026-12-01 将共享决策来源接入 KiCad 执行层：`bind-kicad-plan-origin` 为所有现有 KiCad native plan providers 绑定 project/task/recommendation/decision，`kicad-apply-trace` 串接来源、执行记录和目标当前版本。组合计划保留共同来源，live PCB IPC 每步前复核，来源变化时停止后续写入。MIT 样板 8 份计划记录引用同一来源，新板候选、原理图候选及隔离应用/追踪链均实测。完整回归 462 项通过，详见[应用与来源验收](docs/kicad-apply-acceptance-20261201.md)。
+- 2026-12-01 增加 KiCad 原理图已有网络支路候选：精确绑定旧导线 UUID/完整源哈希、旧引脚/网表 witness，回读完整旧 UUID、导线规则/边多重集、junction、网表和 ERC。MIT EasyPicoPCB 隔离样板新增 R9 接入 R1 两条旧网，20→21 器件、117→119 连接端点，ERC 新增/消失均为 0；整页/局部 SVG 和带 MIT 许可 release 已复核，候选仍需工程审核。见[支路验收](docs/kicad-branch-acceptance-20261201.md)。
+- 2026-12-01 支路 candidate 又在新建 MIT 样板副本完成 apply/trace/CLI 重采集集成；21 个原理图器件、119 个端点、R9 网络正确，源与 PCB 哈希保持。仅应用原理图造成的 1 个预期 `missing_footprint` parity 已记录，未被隐藏。
+- 2026-12-01 完成 R9 链路的指定网络路由候选：只选 `Net-(D1-Pad1)`，未连接项 1→0；未选网络轨迹和 pad-net 保持，KiCad DRC 差分无新增项。候选已在新建 MIT 隔离副本应用、重采集并另存为 27 文件许可包；既有 2 error、17 warning、81 parity 仍明确保留。见[布线验收](docs/kicad-route-acceptance-20261201.md)。
+- 2026-12-01/02 KiCad feedback 链路新增真实 editor 验收：live trace 保留 `document_saved=false`、`save_state=unknown`；执行后 DRC 原始报告及磁盘 schematic/project/library baseline 可重算。MIT 隔离批次新增 1 条 via dangling warning，feedback 标记需复核，engineering validation 保持 false。`kicad-pcb-feedback` CLI 的 parser/function 遮蔽已修复并加入回归测试。见[反馈验收](docs/kicad-feedback-acceptance-20261201.md)和[真实 batch 验收](docs/kicad-live-batch-acceptance-20261202.md)。
+- 2026-12-01 补齐原理图→PCB 缺失封装衔接：原理图和旧 PCB 网名不同时，必须通过完整旧焊盘组及符号/封装/焊盘 UUID 证据建立一对一映射，禁止按名称猜测或合网；新增封装后有 zone 自动重填。R9 最终位置无新增 violation，补封装时的 1 个 unconnected 保留为 `review_required`；后续路由使其归零，初次 clearance 候选作为历史证据保留。
+- KiCad 原理图支路候选新增 9 个测试；完整回归现为 462 项通过。
+
+- 2026-12-01 新增板框与铜区 lifecycle 候选。MIT EasyPicoPCB 独立副本验证铜区轮廓重建、缺失板框恢复、删除/重建 zone 三条链，23 个封装及 202 段轨迹保持，均无新增 DRC finding；新增子进程超时和旧版/新版 zone 文件语法门禁。完整回归 427 项通过，详见[验收记录](docs/kicad-board-edit-acceptance-20261201.md)。
+- 2026-12-01 收敛 KiCad 执行层：`new/review/approve/execute-kicad-apply-plan` 将已检查候选应用到关闭的同源磁盘工程。应用计划可绑定共用 project 的任务、建议和决策摘要；写入前核对完整 inventory、目标哈希、KiCad 进程/锁和一次性认可，保留备份、claim、intent、写后清单。只允许一个主 `.kicad_pcb`/`.kicad_sch` 差异，不提供跨文件事务或自动回滚。13 个隔离夹具测试、440 项完整回归通过；MIT 样板的新建隔离测试副本完成应用和 CLI 复核，DRC 为 2 error/17 warning/0 unconnected。测试数据中的模拟认可不等于真实工程认可，见[应用层验收](docs/kicad-apply-acceptance-20261201.md)。
+- 2026-12-01/02 增加独立 `execution` provider 层：`execution/kicad.py` 维护 KiCad 操作白名单并延迟加载采集、候选、IPC、apply 和反馈实现；CLI 的 KiCad 入口经 provider 解析，EasyEDA bridge 保持独立。共享决策层不复制，未知操作不回退到另一 CAD 后端。2026-12-02 首次真实 KiCad 10 editor batch 已在 MIT 隔离样板验证 add_track/add_via/refill_zones、回读、DRC 差分和 feedback；新增 via dangling finding 保留为需复核。provider 契约见[KiCad 独立执行层](docs/kicad-execution-layer.md)，真实批次见[验收文档](docs/kicad-live-batch-acceptance-20261202.md)，完整回归为 535 tests / OK。
+- 2026-12-01 完成精确身份绑定的 footprint 删除与铜区刷新门禁，补齐执行/回读和异常测试；新增候选另存工程包、迁移复核和任务交接导入。MIT EasyPicoPCB 原理图新增符号、自动摆放、指定网络布线三类候选已打包并由 KiCad CLI 重采集；新快照支持携带工程 inventory，完整工程交接导入后再次 CLI 采集保持 DRC 结果。406 项完整回归通过。保存为新目录已有路径，覆盖用户原工程和 live 保存仍未开放。见[12 月 1 日验收](docs/kicad-acceptance-20261201.md)。
+- 2026-12-01 增加整板已有器件布局候选：仅处理无走线/过孔/铜区的隔离板，保留固定/锁定的连接器和机械件，以包围盒净距和全网 HPWL 优化，并逐对象回读。EasyPicoPCB 的 12 个可移动器件中有 11 个重新摆放，11 个固定器件保持；HPWL 782.75→532.87 mm，未连接项维持 75。候选新增丝印警告，仍需 DRC 与视觉复核。完整回归 414 项通过。
+- 2026-11-30 KiCad 后端增加原理图单页候选（含外部符号库新增）、缺失 footprint 手动/批量/自动摆放候选、FreeRouting 全板/指定网络 autoroute candidate、KiCad 来源 handoff 和项目级 snapshot source revision。开源样板副本上新建 C1 后网表/ERC 门禁通过；D1/D2 批量与自动放置均经 pad→net/DRC 差分通过；FreeRouting 的全板和指定网络测试都无新增 DRC 错误；project-review 重核来源 raw artifact hash。CAD 候选均不写回源工程。PCB live batch 仍待确切计划认可，整板已有器件自动布局和安全候选回写尚未覆盖。见[覆盖矩阵](docs/kicad-equivalence.md)与[验收记录](docs/kicad-acceptance-20261130.md)。
+- 2026-11-30 首期 KiCad 磁盘态接入之后，增加了 live PCB IPC/DRC/固定导出/受限计划，以及 KiCad 10 单页原理图隔离候选计划。R1.Value 候选用官方 CLI 导出 SVG、网表及 ERC，并通过已有器件和逐引脚网络保持检查；原项目不变。细节、边界和待认可的 exact PCB batch 见 [KiCad 验收记录](docs/kicad-acceptance-20261130.md)。
 
 - 2026-11-18 完成 v4 非空白页实机增量实验和跨请求器件身份补齐修复；每步严格保护原对象，最终比对完整旧网表与详细 DRC。两电阻样本因新增 DRC 严格失败，清理后修订为三电阻闭环并完成 9 步验收，251 项回归全通过，历史失败结果和锁保留；见[增量编辑契约与证据](docs/incremental-editing.md)。
 - 2026-11-17 完成历史 `zIndex` 残留恢复，经典属性后端的 U2 Name 与 C3 Value 往返及 C3 事先声明的确认实验，230 项回归全通过。完整源摘要、所有源记录、网表字节和详细 DRC 回到最初基线，无残留差异；原失败结果和四份历史锁保留。用法及实测边界见[修复与实验记录](docs/source-experiment.md)。

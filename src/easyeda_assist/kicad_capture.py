@@ -15,7 +15,9 @@ PROJECT_SUFFIX = ".kicad_pro"
 SCHEMATIC_SUFFIX = ".kicad_sch"
 BOARD_SUFFIX = ".kicad_pcb"
 MAX_CAPTURE_SECONDS = 300
-REQUIRED_ARTIFACTS = {"netlist.xml", "erc.json", "drc.json"}
+MAX_SNAPSHOT_BYTES = 100 * 1024 * 1024
+MAX_LIVE_SOURCE_BYTES = 50 * 1024 * 1024
+REQUIRED_DISK_ARTIFACTS = {"netlist.xml", "erc.json", "drc.json"}
 
 
 def _input_file(value, suffix: str, label: str) -> Path:
@@ -46,31 +48,6 @@ def _decode_output(value) -> str:
     return value or ""
 
 
-def _normalized_artifacts(artifacts) -> list[dict]:
-    if not isinstance(artifacts, list) or not artifacts:
-        raise ValueError("KiCad 快照缺少原始 artifact 清单")
-    normalized = []
-    seen = set()
-    for artifact in artifacts:
-        if not isinstance(artifact, dict):
-            raise ValueError("KiCad artifact 清单格式无效")
-        name, expected_hash = artifact.get("file"), artifact.get("sha256")
-        if (not isinstance(name, str) or not name or Path(name).name != name or
-                PureWindowsPath(name).name != name):
-            raise ValueError("KiCad artifact 文件名无效")
-        if name in seen:
-            raise ValueError(f"KiCad artifact 文件重复: {name}")
-        if (not isinstance(expected_hash, str) or len(expected_hash) != 64 or
-                any(char not in "0123456789abcdefABCDEF" for char in expected_hash)):
-            raise ValueError(f"KiCad artifact SHA256 格式无效: {name}")
-        seen.add(name)
-        normalized.append({"file": name, "sha256": expected_hash.lower()})
-    if not REQUIRED_ARTIFACTS.issubset(seen):
-        missing = ", ".join(sorted(REQUIRED_ARTIFACTS - seen))
-        raise ValueError(f"KiCad artifact 清单缺少必需报告: {missing}")
-    return normalized
-
-
 def validate_snapshot_source(source: dict) -> dict:
     """Verify a task's KiCad snapshot reference and every archived raw artifact."""
     if not isinstance(source, dict) or source.get("kind") != "kicad_snapshot":
@@ -82,6 +59,8 @@ def validate_snapshot_source(source: dict) -> dict:
     if not snapshot_path.is_file():
         raise ValueError("KiCad 快照来源文件缺失")
     snapshot_bytes = snapshot_path.read_bytes()
+    if len(snapshot_bytes) > MAX_SNAPSHOT_BYTES:
+        raise ValueError("KiCad 快照超过 100 MiB 验证上限")
     snapshot_hash = hashlib.sha256(snapshot_bytes).hexdigest()
     if source.get("snapshot_sha256") != snapshot_hash:
         raise ValueError("KiCad 快照来源 SHA256 已变化")
@@ -90,25 +69,150 @@ def validate_snapshot_source(source: dict) -> dict:
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("KiCad 快照来源 JSON 无效") from exc
     if (not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1 or
-            snapshot.get("backend") != "kicad" or snapshot.get("capture_state") != "disk_files"):
-        raise ValueError("仅接受 schema_version=1 的 KiCad 磁盘态快照")
+            snapshot.get("backend") != "kicad"):
+        raise ValueError("需要 schema_version=1 的 KiCad 快照")
 
-    normalized = _normalized_artifacts(snapshot.get("artifacts"))
-    for artifact in normalized:
-        name, expected_hash = artifact["file"], artifact["sha256"]
-        artifact_path = snapshot_path.parent / name
-        try:
-            resolved = artifact_path.resolve(strict=True)
-        except OSError as exc:
-            raise ValueError(f"KiCad artifact 缺失: {name}") from exc
-        if resolved.parent != snapshot_path.parent.resolve() or not resolved.is_file():
-            raise ValueError(f"KiCad artifact 路径越界或无效: {name}")
-        actual_hash = _sha256(resolved)
-        if actual_hash != expected_hash:
-            raise ValueError(f"KiCad artifact SHA256 已变化: {name}")
+    capture_state = snapshot.get("capture_state")
+    if source.get("capture_state") != capture_state:
+        raise ValueError("KiCad 来源 capture_state 与快照不一致")
+    if capture_state == "disk_files":
+        artifacts = snapshot.get("artifacts")
+        if not isinstance(artifacts, list) or not artifacts:
+            raise ValueError("KiCad 快照缺少原始 artifact 清单")
+        normalized = []
+        seen_artifacts = set()
+        for artifact in artifacts:
+            if not isinstance(artifact, dict):
+                raise ValueError("KiCad artifact 清单格式无效")
+            name, expected_hash = artifact.get("file"), artifact.get("sha256")
+            if (not isinstance(name, str) or not name or Path(name).name != name or
+                    PureWindowsPath(name).name != name):
+                raise ValueError("KiCad artifact 文件名无效")
+            if name in seen_artifacts:
+                raise ValueError(f"KiCad artifact 文件重复: {name}")
+            seen_artifacts.add(name)
+            if (not isinstance(expected_hash, str) or len(expected_hash) != 64 or
+                    any(char not in "0123456789abcdefABCDEF" for char in expected_hash)):
+                raise ValueError("KiCad artifact SHA256 格式无效")
+            artifact_path = snapshot_path.parent / name
+            try:
+                resolved = artifact_path.resolve(strict=True)
+            except OSError as exc:
+                raise ValueError(f"KiCad artifact 缺失: {name}") from exc
+            if resolved.parent != snapshot_path.parent.resolve() or not resolved.is_file():
+                raise ValueError(f"KiCad artifact 路径越界或无效: {name}")
+            actual_hash = _sha256(resolved)
+            if actual_hash != expected_hash.lower():
+                raise ValueError(f"KiCad artifact SHA256 已变化: {name}")
+            normalized.append({"file": name, "sha256": expected_hash.lower()})
 
-    if source.get("artifact_hashes") != normalized:
-        raise ValueError("KiCad 来源 artifact 清单与快照不一致")
+        missing = REQUIRED_DISK_ARTIFACTS - seen_artifacts
+        if missing:
+            raise ValueError("KiCad artifact 清单缺少必需报告: " + ", ".join(sorted(missing)))
+
+        if source.get("artifact_hashes") != normalized:
+            raise ValueError("KiCad 来源 artifact 清单与快照不一致")
+        inputs = snapshot.get("inputs")
+        if isinstance(inputs, dict) and inputs.get("project_directory") is not None:
+            project_root_value = inputs.get("project_directory")
+            if not isinstance(project_root_value, str) or not project_root_value:
+                raise ValueError("KiCad disk snapshot project_directory 无效")
+            project_root = Path(project_root_value).expanduser()
+            if not project_root.is_absolute():
+                project_root = snapshot_path.parent / project_root
+            project_root = project_root.resolve(strict=True)
+            inventory = inputs.get("project_directory_files")
+            if not isinstance(inventory, list) or not inventory:
+                raise ValueError("KiCad disk snapshot 缺少 project directory inventory")
+            expected_inventory = []
+            for record in inventory:
+                if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+                    raise ValueError("KiCad disk project inventory 格式无效")
+                relative = Path(record["path"])
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise ValueError("KiCad disk project inventory 路径越界")
+                target = (project_root / relative).resolve(strict=True)
+                if target.parent != (project_root / relative).parent.resolve():
+                    raise ValueError("KiCad disk project inventory 不允许软链接越界")
+                if _sha256(target) != record.get("sha256"):
+                    raise ValueError(f"KiCad disk project inventory SHA256 已变化：{record['path']}")
+                expected_inventory.append({"path": relative.as_posix(), "sha256": record["sha256"]})
+            from .kicad_live import _project_files
+            actual_inventory = [
+                {"path": item.relative_to(project_root).as_posix(), "sha256": _sha256(item)}
+                for item in _project_files(project_root)
+            ]
+            if expected_inventory != actual_inventory:
+                raise ValueError("KiCad disk project files 已增加、删除或重命名")
+            roles = (("project", ".kicad_pro"), ("schematic", ".kicad_sch"), ("board", ".kicad_pcb"))
+            for role, suffix in roles:
+                record = inputs.get(role)
+                if not isinstance(record, dict) or not isinstance(record.get("file"), str):
+                    raise ValueError(f"KiCad disk snapshot 缺少 {role} 主文件身份")
+                filename = record["file"]
+                bound = next((item for item in expected_inventory if item["path"] == filename), None)
+                if (Path(filename).name != filename or Path(filename).suffix.casefold() != suffix or
+                        not bound or bound["sha256"] != record.get("sha256")):
+                    raise ValueError(f"KiCad disk snapshot 的 {role} 主文件不在绑定 inventory 中")
+    elif capture_state == "live_ipc":
+        live_document = snapshot.get("live_document")
+        if not isinstance(live_document, dict):
+            raise ValueError("KiCad IPC 快照缺少 live_document 对象")
+        raw = live_document.get("board_source")
+        if not isinstance(raw, str) or not raw:
+            raise ValueError("KiCad IPC 快照缺少原始 PCB 文档源")
+        raw_bytes = raw.encode("utf-8")
+        if len(raw_bytes) > MAX_LIVE_SOURCE_BYTES:
+            raise ValueError("KiCad IPC PCB 源超过 50 MiB 验证上限")
+        raw_hash = hashlib.sha256(raw_bytes).hexdigest()
+        if live_document.get("board_source_sha256") != raw_hash:
+            raise ValueError("KiCad IPC 快照原始 PCB 文档源哈希不符")
+        identity = snapshot.get("identity")
+        inputs = snapshot.get("inputs")
+        if not isinstance(identity, dict) or not isinstance(inputs, dict):
+            raise ValueError("KiCad IPC 快照缺少工程/PCB 磁盘身份")
+        for role, identity_key, suffix in (
+                ("project", "project_file", ".kicad_pro"), ("board", "board_file", ".kicad_pcb")):
+            record = inputs.get(role)
+            path_value = identity.get(identity_key)
+            if (not isinstance(record, dict) or not isinstance(path_value, str) or
+                    Path(path_value).suffix.casefold() != suffix):
+                raise ValueError(f"KiCad IPC 快照的 {role} 文件身份无效")
+            source_path = Path(path_value).expanduser().resolve(strict=True)
+            if not source_path.is_file() or source_path.name != record.get("file"):
+                raise ValueError(f"KiCad IPC 快照引用的 {role} 文件丢失或身份变化")
+            expected = record.get("disk_sha256")
+            if not isinstance(expected, str) or _sha256(source_path) != expected.lower():
+                raise ValueError(f"KiCad IPC 快照引用的 {role} 磁盘 SHA256 已变化")
+        inventory = inputs.get("project_inventory")
+        if not isinstance(inventory, list):
+            raise ValueError("KiCad IPC 快照缺少工程/库文件 inventory")
+        project_path = Path(identity["project_file"]).resolve()
+        bound_inventory = []
+        for record in inventory:
+            if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+                raise ValueError("KiCad IPC 工程 inventory 格式无效")
+            relative = Path(record["path"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError("KiCad IPC 工程 inventory 含路径越界")
+            item_path = (project_path.parent / relative).resolve(strict=True)
+            if item_path.parent != (project_path.parent / relative).parent.resolve():
+                raise ValueError("KiCad IPC 工程 inventory 指向路径外")
+            if _sha256(item_path) != record.get("sha256"):
+                raise ValueError(f"KiCad IPC 工程/库文件 SHA256 已变化：{record['path']}")
+            bound_inventory.append({"path": relative.as_posix(), "sha256": record["sha256"]})
+        from .kicad_live import _project_files
+        actual_inventory = [
+            {"path": path.relative_to(project_path.parent).as_posix(), "sha256": _sha256(path)}
+            for path in _project_files(project_path.parent)
+        ]
+        if bound_inventory != actual_inventory:
+            raise ValueError("KiCad IPC 工程/库文件 inventory 已增加、删除或变化")
+        normalized = []
+        if source.get("artifact_hashes") != normalized:
+            raise ValueError("KiCad IPC 来源不应引用磁盘 artifact")
+    else:
+        raise ValueError("KiCad 快照状态必须是 disk_files 或 live_ipc")
     return snapshot
 
 
@@ -120,24 +224,34 @@ def make_snapshot_source(snapshot_file) -> dict:
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("KiCad 快照 JSON 无效") from exc
     if (not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1 or
-            snapshot.get("backend") != "kicad" or snapshot.get("capture_state") != "disk_files"):
-        raise ValueError("需要 schema_version=1 的 KiCad 磁盘态快照")
+            snapshot.get("backend") != "kicad" or
+            snapshot.get("capture_state") not in {"disk_files", "live_ipc"}):
+        raise ValueError("需要 schema_version=1 的 KiCad 磁盘态或实时 IPC 快照")
     snapshot_hash = hashlib.sha256(snapshot_bytes).hexdigest()
     artifact_hashes = snapshot.get("artifacts")
-    normalized = _normalized_artifacts(artifact_hashes)
+    if not isinstance(artifact_hashes, list):
+        raise ValueError("KiCad 快照缺少 artifact 清单")
+    normalized = [
+        {"file": item.get("file"), "sha256": item.get("sha256", "").lower()}
+        for item in artifact_hashes if isinstance(item, dict)
+    ]
+    if len(normalized) != len(artifact_hashes):
+        raise ValueError("KiCad artifact 清单格式无效")
     inputs = snapshot.get("inputs")
     project_record = inputs.get("project") if isinstance(inputs, dict) else None
-    project_name = project_record.get("file", "未知工程") if isinstance(project_record, dict) else "未知工程"
+    identity = snapshot.get("identity")
+    project_name = (project_record.get("file") if isinstance(project_record, dict) else
+                    identity.get("project_name") if isinstance(identity, dict) else None) or "未知工程"
     source = {
         "id": "kicad-" + snapshot_hash[:12],
         "kind": "kicad_snapshot",
         "reference": str(snapshot_path),
         "locator": f"snapshot.json sha256={snapshot_hash}",
-        "description": f"KiCad {snapshot.get('kicad_version', '未知版本')} 磁盘态快照：{project_name}",
+        "description": f"KiCad {snapshot.get('kicad_version', '未知版本')} {snapshot['capture_state']} 快照：{project_name}",
         "review_status": "candidate",
         "snapshot_sha256": snapshot_hash,
         "artifact_hashes": normalized,
-        "capture_state": "disk_files",
+        "capture_state": snapshot["capture_state"],
     }
     validate_snapshot_source(source)
     return source

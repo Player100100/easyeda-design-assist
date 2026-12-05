@@ -74,6 +74,15 @@ class ReadOnlyMcpTests(unittest.TestCase):
             self.assertEqual(pack_result["content_sha256"], pack["content_sha256"])
             self.assertEqual(usage["token_totals_observed"]["input_tokens"], 88)
             self.assertTrue(pack_path.is_file())
+            segment_index = call_tool("inspect_context_pack", {
+                "task_id": task["id"], "pack_id": pack["pack_id"]})
+            segment_id = segment_index["segments"][0]["id"]
+            segment = call_tool("read_context_segment", {
+                "task_id": task["id"], "pack_id": pack["pack_id"], "segment_id": segment_id})
+            self.assertEqual(segment["segment_id"], segment_id)
+            self.assertIn("compare two candidates", segment["text"])
+            self.assertEqual(len(segment["text"].encode("utf-8")),
+                             next(item["utf8_bytes"] for item in pack["segments"] if item["id"] == segment_id))
 
     def test_tool_errors_are_reported_without_accepting_arbitrary_paths(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(

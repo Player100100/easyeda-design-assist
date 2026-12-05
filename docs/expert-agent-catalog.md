@@ -85,7 +85,7 @@ candidate Agent(s)
 python -B src/register_experts.py resolve '.design-assist/expert-agents.json' component_selection
 ```
 
-角色的可继承知识通过 `role_templates.<role_id>.knowledge_files` 指向仓库 `docs/` 下的相对 Markdown 文件。`resolve` 会在角色结果中返回知识文件引用；当前 `guide --mode pcb` 把两个 PCB 专家 playbook 都装入 PCB task brief，待任务运行时分派后可只加载被指派角色对应的知识。路径必须留在仓库 `docs/` 下，不能通过配置指定任意绝对路径。
+角色的可继承知识通过 `role_templates.<role_id>.knowledge_files` 指向仓库 `docs/` 下的相对 Markdown 文件。`resolve` 会在角色结果中返回知识文件引用；PCB brief 默认加载布局专家知识，布线阶段通过 `--pcb-phase routing` 加载布线专家知识。路径必须留在仓库 `docs/` 下，不能通过配置指定任意绝对路径。
 
 解析结果中的 `candidate_agents` 只表示配置候选。运行时还必须依次检查：
 
